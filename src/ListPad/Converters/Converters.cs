@@ -1,0 +1,4 @@
+using System.Globalization; using System.Windows; using System.Windows.Data; using System.Windows.Media;
+namespace ListPad.Converters;
+public class HexToBrushConverter : IValueConverter { public object Convert(object value, Type t, object p, CultureInfo c){ if(value is string s && !string.IsNullOrWhiteSpace(s)){ try{ return new SolidColorBrush((Color)ColorConverter.ConvertFromString(s)); }catch{} } return new SolidColorBrush(Color.FromRgb(0x56,0x9C,0xD6)); } public object ConvertBack(object v, Type t, object p, CultureInfo c)=>Binding.DoNothing; }
+public class BoolToVisibilityConverter2 : IValueConverter { public object Convert(object v, Type t, object p, CultureInfo c)=> v is bool b && b ? Visibility.Visible : Visibility.Collapsed; public object ConvertBack(object v, Type t, object p, CultureInfo c)=>Binding.DoNothing; }
