@@ -26,6 +26,9 @@ public class QueryTests
     [Fact] public void TodayFilter(){ var today=new PadList{Title="t",ModifiedAt=DateTime.UtcNow}; var y=new PadList{Title="y",ModifiedAt=DateTime.UtcNow.AddDays(-2)}; var r=ListQuery.ApplyFilter(new[]{today,y},SmartFilter.Today).ToList(); Assert.Single(r); }
     [Fact] public void MoveReorder(){ var items=new List<ListItem>{new(){Id=1,Text="a",SortOrder=0},new(){Id=2,Text="b",SortOrder=1}}; ListQuery.Move(items,2,-1); Assert.Equal(2,items.OrderBy(x=>x.SortOrder).First().Id); }
     [Fact] public void SettingsRoundTrip(){ var p=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".json"); new AppSettings{IsGridView=true,SchemaVersion=1}.Save(p); var s=AppSettings.Load(p); Assert.True(s.IsGridView); File.Delete(p); }
+    [Fact] public void PortablePlainFolderUsesLocalData(){ var root=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root); File.WriteAllText(Path.Combine(root,"portable.txt"),""); try{ Assert.Equal(Path.Combine(root,"Data"), AppSettings.ResolveDataDirectory(root)); } finally{ Directory.Delete(root,true); } }
+    [Fact] public void PortablePafLayoutUsesRootData(){ var root=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")); var appDir=Path.Combine(root,"App","ListPad"); Directory.CreateDirectory(appDir); File.WriteAllText(Path.Combine(appDir,"portable.txt"),""); try{ Assert.Equal(Path.Combine(root,"Data"), AppSettings.ResolveDataDirectory(appDir)); } finally{ Directory.Delete(root,true); } }
+    [Fact] public void NoPortableMarkerUsesLocalAppData(){ var root=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root); try{ var expected=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ListPad"); Assert.Equal(expected, AppSettings.ResolveDataDirectory(root)); } finally{ Directory.Delete(root,true); } }
 }
 public class ViewModelTests : IClassFixture<Fixture>
 {
