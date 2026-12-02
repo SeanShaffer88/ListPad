@@ -110,7 +110,20 @@ if (-not $pafHashOk) {
     foreach ($url in $PafInstallerUrls) {
         try {
             Write-Host "Downloading PortableApps.com Installer $PafInstallerVersion from $url ..."
-            Invoke-WebRequest -Uri $url -OutFile $pafInstallerDownload
+            # SourceForge serves Invoke-WebRequest an HTML interstitial page
+            # instead of the file (seen in the v0.1.1 release run, where both
+            # URLs "downloaded" in ~2s and failed the hash). curl.exe with a
+            # browser user agent gets the real binary; the hash pin below is
+            # still the judge. Fall back to Invoke-WebRequest if curl fails.
+            $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
+            $fetched = $false
+            if ($curl) {
+                & curl.exe -L --fail --retry 3 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" -o $pafInstallerDownload $url
+                $fetched = ($LASTEXITCODE -eq 0) -and (Test-Path $pafInstallerDownload)
+            }
+            if (-not $fetched) {
+                Invoke-WebRequest -Uri $url -OutFile $pafInstallerDownload -UserAgent "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+            }
         } catch {
             Write-Host "Download failed: $($_.Exception.Message)"
             continue
