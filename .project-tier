@@ -1,0 +1,2 @@
+t1b
+Rationale: WPF GUI/tray-class utility under Adaptive Engineering Contract V4.0 sanctioned alternate (C# self-contained single-file win-x64 publish). No service, driver, or shell extension. RAM target from brief: under 150 MB; startup under 2 seconds (Unverified on Windows).

@@ -1,0 +1,10 @@
+## Visual Studio
+.vs/
+[Bb]in/
+[Oo]bj/
+[Tt]est[Rr]esults/
+*.user
+*.suo
+*.db
+settings.json
+artifacts/
