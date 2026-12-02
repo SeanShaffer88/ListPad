@@ -8,5 +8,6 @@
 *.db
 settings.json
 artifacts/
-packaging/.tools/
+packaging/.tools/*
+!packaging/.tools/PortableApps.comInstaller_3.9.22.paf.exe
 dist-installer/
