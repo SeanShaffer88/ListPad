@@ -8,3 +8,5 @@
 *.db
 settings.json
 artifacts/
+packaging/.tools/
+dist-installer/
