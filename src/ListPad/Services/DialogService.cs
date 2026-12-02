@@ -1,0 +1,9 @@
+using System.Windows; using Microsoft.Win32; using ListPad.Core.Models;
+namespace ListPad.Services;
+public static class DialogService
+{
+    public static bool Confirm(string message, string title="Confirm") => MessageBox.Show(message, title, MessageBoxButton.YesNo, MessageBoxImage.Question)==MessageBoxResult.Yes;
+    public static Category? PromptCategory(Window owner){ var dlg=new Views.CategoryDialog{Owner=owner}; return dlg.ShowDialog()==true ? dlg.Result : null; }
+    public static string? PickExportFile(){ var d=new SaveFileDialog{Filter="SQLite database (*.db)|*.db", FileName="listpad.db"}; return d.ShowDialog()==true?d.FileName:null; }
+    public static string? PickImportFile(){ var d=new OpenFileDialog{Filter="SQLite database (*.db)|*.db"}; return d.ShowDialog()==true?d.FileName:null; }
+}
