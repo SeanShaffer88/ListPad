@@ -1,0 +1,29 @@
+ListPad v0.1.1 — local packaging proof (2026-12-02, this Linux VM)
+
+Tool: host-built crimsoninstall from ~/workspace/crimsoninstall-livefix
+(cargo build --release). Stub: CrimsonInstall v0.7.1 release asset,
+sha256 65447b55ee85c68d9d1434c7f5619b5049abce296b16745693bea05ed0f81d2a
+(inspect before pack: bundle false — a clean stub).
+Payload: dummy ListPad.exe (small text file; pack is byte-level).
+
+pack (real packaging/installer.toml, --version 0.1.1):
+  ok, stamped version + icon. See pack-v0.1.1.json.
+
+inspect of the packed ListPad-v0.1.1-x64-Setup.exe:
+  bundle true, program_name ListPad, version 0.1.1, exe_name
+  ListPad.exe, compression deflate, crc_ok true, payload exactly
+  [ListPad.exe]. VERSIONINFO: ProductName ListPad, FileVersion
+  0.1.1, CompanyName Sean Shaffer, OriginalFilename
+  ListPad-v0.1.1-x64-Setup.exe. See inspect-v0.1.1.json.
+
+paf-tree (no --invoke-installer; payload = dummy exe + portable.txt):
+  Tree verified: App/AppInfo/appinfo.ini has AppID ListPadPortable,
+  PackageVersion 0.1.1.0, DisplayVersion 0.1.1,
+  Start=App\ListPad\ListPad.exe; payload present under App/ListPad/
+  (ListPad.exe + portable.txt); License.txt and appicon.ico copied.
+  See paf-tree-v0.1.1.json and appinfo-v0.1.1.ini.
+
+Not proven here: packaging/build-setup.ps1 itself (no PowerShell on
+this VM) and the official PortableApps.com Installer compile/run —
+both happen in the release workflow on windows-latest. The packed
+installer's Windows GUI behaviour remains Unverified.
