@@ -63,6 +63,7 @@ $PafInstallerVersion = "3.9.22"
 $PafInstallerFile    = "PortableApps.comInstaller_$PafInstallerVersion.paf.exe"
 $PafInstallerSha256  = "689456f1fb1320c45e82a077afe6b87fb388fd3f75c41d9ee9ce8d45f3966b67"
 $PafInstallerUrls    = @(
+    "https://master.dl.sourceforge.net/project/portableapps/PortableApps.com%20Installer/$PafInstallerFile",
     "https://sourceforge.net/projects/portableapps/files/PortableApps.com%20Installer/$PafInstallerFile/download",
     "https://downloads.sourceforge.net/project/portableapps/PortableApps.com%20Installer/$PafInstallerFile"
 )
