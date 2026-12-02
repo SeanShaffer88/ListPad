@@ -1,0 +1,65 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '9.0.x' }
+      - name: Guard — tag matches project version and changelog
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}".TrimStart('v')
+          [xml]$proj = Get-Content src/ListPad/ListPad.csproj
+          $ver = ($proj.Project.PropertyGroup | Where-Object { $_.Version } | Select-Object -First 1).Version
+          if ($ver -ne $tag) { throw "Tag v$tag does not match ListPad.csproj Version $ver" }
+          $changelog = Get-Content CHANGELOG.md -Raw
+          if ($changelog -notmatch "(?ms)## \[$([regex]::Escape($ver))\]") { throw "CHANGELOG.md has no [$ver] section" }
+          Write-Host "Version guard OK: $ver"
+      - name: Full gate — build and test
+        run: |
+          dotnet build ListPad.sln -c Release
+          dotnet test tests/ListPad.Tests/ListPad.Tests.csproj -c Release
+      - name: Publish single-file app
+        run: dotnet publish src/ListPad/ListPad.csproj -c Release -r win-x64 --self-contained true -o publish
+      - name: Package portable zip and checksums
+        shell: pwsh
+        run: |
+          $ver = "${{ github.ref_name }}".TrimStart('v')
+          $zip = "ListPad-v$ver-x64-Portable.zip"
+          if (-not (Test-Path publish/ListPad.exe)) { throw "publish/ListPad.exe missing" }
+          Compress-Archive -Path publish/ListPad.exe -DestinationPath $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  $zip" | Out-File -Encoding ascii SHA256SUMS.txt
+          Write-Host "Packaged $zip ($hash)"
+      - name: Extract release notes from CHANGELOG
+        shell: pwsh
+        run: |
+          $ver = "${{ github.ref_name }}".TrimStart('v')
+          $lines = Get-Content CHANGELOG.md
+          $start = -1; $end = $lines.Count
+          for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -match "^## \[$([regex]::Escape($ver))\]") { $start = $i + 1 }
+            elseif ($start -ge 0 -and $lines[$i] -match "^## \[") { $end = $i; break }
+          }
+          if ($start -lt 0) { throw "No CHANGELOG section for $ver" }
+          ($lines[$start..($end - 1)] -join "`n").Trim() | Out-File -Encoding utf8 notes.md
+      - name: Create or update the GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.ref_name }}"
+          VER="${TAG#v}"
+          ZIP="ListPad-v${VER}-x64-Portable.zip"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "ListPad $TAG" --notes-file notes.md
+            gh release upload "$TAG" "$ZIP" SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG" "$ZIP" SHA256SUMS.txt --title "ListPad $TAG" --notes-file notes.md
+          fi
