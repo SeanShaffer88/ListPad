@@ -1,0 +1,44 @@
+# ListPad — CrimsonInstall packager manifest.
+# See packaging/build-setup.ps1 and docs/AI_PACKAGING.md in the
+# CrimsonInstall repo for the full schema.
+#
+# Version is kept here alongside src/ListPad/ListPad.csproj and bumped
+# per release; build-setup.ps1 also passes --version from the csproj,
+# which wins.
+program_name = "ListPad"
+version = "0.1.1"
+tagline = "Offline-first Windows list manager inspired by leafpad."
+exe_name = "ListPad.exe"
+publisher = "Sean Shaffer"
+# Resolved relative to this manifest: the repo LICENSE at the root.
+license_file = "../LICENSE"
+# Per-user install: %LocalAppData%\Programs\ListPad, no UAC.
+default_scope = "user"
+install_dir_name = "ListPad"
+# Project icon, stamped into the packed exe at pack time; also the app
+# icon (ListPad.csproj ApplicationIcon).
+icon_file = "../src/ListPad/Assets/app.ico"
+# Shortcuts: desktop + Start Menu, both on by default.
+default_desktop = true
+default_start_menu = true
+# ListPad has no autostart, tray, or start-minimized features, so the
+# installer shows none of those checkboxes (show_* default to false).
+# The self-contained .NET payload is large (~136 MB single-file exe);
+# deflate keeps Setup.exe close to the portable download size.
+compression = "deflate"
+
+# PortableApps.com Format (consumed by `crimsoninstall paf-tree`).
+# License flags are honest for MIT: the package may be shared, is open
+# source, is freeware, and may be used commercially.
+[paf]
+name = "ListPad Portable"
+appid = "ListPadPortable"
+base_app_name = "ListPad"
+category = "Utilities"
+description = "Offline-first Windows list manager inspired by leafpad."
+homepage = "https://github.com/SeanShaffer88/ListPad"
+shareable = true
+open_source = true
+freeware = true
+commercial_use = true
+package_version = "0.1.1.0"
