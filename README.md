@@ -46,5 +46,5 @@ The app project publishes as a self-contained single-file `win-x64` executable.
 
 - Core logic and data layer: tested on Linux with SQLite. Tests pass.
 - WPF compile and Windows runtime: **Unverified** on the build machine used for v0.1.0 (Linux cannot build WPF). The `ci.yml` workflow builds the full solution and runs tests on `windows-latest`.
-- Release shape: not decided yet. No installer and no release workflow in v0.1.0. See DECISIONS.md.
+- Release shape: tag-only via `release.yml` — one portable zip (`ListPad-v{VERSION}-x64-Portable.zip`, self-contained single-file exe inside) plus `SHA256SUMS.txt`. No installer yet; see DECISIONS.md.
 - Startup time and memory targets from the brief are **Unverified** until measured on Windows.
