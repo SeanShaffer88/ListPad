@@ -6,8 +6,23 @@ public class AppSettings
     public bool IsGridView { get; set; }
     public int? SelectedCategoryId { get; set; }
     public string SmartFilter { get; set; } = "All";
-    public static string DefaultPath() => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ListPad", "settings.json");
-    public static string DefaultDbPath() => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ListPad", "listpad.db");
+    public static string ResolveDataDirectory(string baseDir)
+    {
+        if (File.Exists(Path.Combine(baseDir, "portable.txt")))
+        {
+            // PortableApps.com layout: <root>\App\ListPad — the PAF Data
+            // folder is <root>\Data, shared with the platform.
+            var parent = Directory.GetParent(baseDir);
+            if (parent != null && string.Equals(parent.Name, "App", StringComparison.OrdinalIgnoreCase) && parent.Parent != null)
+                return Path.Combine(parent.Parent.FullName, "Data");
+            // Plain portable folder: data sits next to the exe.
+            return Path.Combine(baseDir, "Data");
+        }
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ListPad");
+    }
+    public static string DataDirectory() => ResolveDataDirectory(AppContext.BaseDirectory);
+    public static string DefaultPath() => Path.Combine(DataDirectory(), "settings.json");
+    public static string DefaultDbPath() => Path.Combine(DataDirectory(), "listpad.db");
     public static AppSettings Load(string path)
     {
         try { if (File.Exists(path)) { var s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path)); if (s != null) { if (s.SchemaVersion < 1) s.SchemaVersion = 1; return s; } } } catch { }
