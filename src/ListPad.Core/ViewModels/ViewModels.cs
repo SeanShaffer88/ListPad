@@ -1,0 +1,88 @@
+
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using ListPad.Core.Models;
+using ListPad.Core.Services;
+namespace ListPad.Core.ViewModels;
+public partial class CategoryViewModel : ObservableObject
+{
+    public Category Model { get; }
+    public CategoryViewModel(Category m){ Model=m; }
+    public int Id => Model.Id;
+    [ObservableProperty] private string _name = "";
+    [ObservableProperty] private string _colorHex = "#569CD6";
+    [ObservableProperty] private bool _isSelected;
+    public void Sync(){ Name=Model.Name; ColorHex=Model.ColorHex; }
+}
+public partial class ListItemViewModel : ObservableObject
+{
+    public ListItem Model { get; }
+    public ListItemViewModel(ListItem m){ Model=m; _text=m.Text; _isChecked=m.IsChecked; _dueDate=m.DueDate; _priority=m.Priority; }
+    public int Id => Model.Id;
+    [ObservableProperty] private string _text;
+    [ObservableProperty] private bool _isChecked;
+    [ObservableProperty] private DateTime? _dueDate;
+    [ObservableProperty] private Priority _priority;
+    partial void OnTextChanged(string value){ Model.Text=value; }
+    partial void OnIsCheckedChanged(bool value){ Model.IsChecked=value; }
+    partial void OnDueDateChanged(DateTime? value){ Model.DueDate=value; }
+    partial void OnPriorityChanged(Priority value){ Model.Priority=value; }
+}
+public partial class ListViewModel : ObservableObject
+{
+    private readonly IDataService? _data;
+    public PadList Model { get; }
+    public ListViewModel(PadList m, IDataService? data=null){ Model=m; _data=data; _title=m.Title; _isPinned=m.IsPinned; _isArchived=m.IsArchived; foreach(var i in m.Items.OrderBy(x=>x.SortOrder)) Items.Add(new ListItemViewModel(i)); }
+    public int Id => Model.Id;
+    [ObservableProperty] private string _title;
+    [ObservableProperty] private bool _isPinned;
+    [ObservableProperty] private bool _isArchived;
+    [ObservableProperty] private string _newItemText = "";
+    public ObservableCollection<ListItemViewModel> Items { get; } = new();
+    public int ItemCount => Items.Count;
+    public int CheckedCount => Items.Count(i=>i.IsChecked);
+    public DateTime ModifiedAt => Model.ModifiedAt;
+    public string? CategoryColor { get; set; }
+    partial void OnTitleChanged(string value){ Model.Title=ListQuery.NormalizeTitle(value); }
+    partial void OnIsPinnedChanged(bool value){ Model.IsPinned=value; }
+    [RelayCommand] public async Task TogglePinAsync(){ IsPinned=!IsPinned; if(_data!=null) await _data.SaveListAsync(Model); }
+    [RelayCommand] public async Task AddItemAsync(){ if(string.IsNullOrWhiteSpace(NewItemText)) return; var item=new ListItem{ListId=Model.Id,Text=NewItemText.Trim(),SortOrder=Items.Count}; if(_data!=null && Model.Id!=0) await _data.SaveItemAsync(item); Items.Add(new ListItemViewModel(item)); NewItemText=""; OnPropertyChanged(nameof(ItemCount)); }
+    [RelayCommand] public async Task DeleteItemAsync(ListItemViewModel? item){ if(item==null) return; Items.Remove(item); if(_data!=null && item.Id!=0) await _data.DeleteItemAsync(item.Id); OnPropertyChanged(nameof(ItemCount)); }
+    [RelayCommand] public async Task MoveItemUpAsync(ListItemViewModel? item){ if(item==null) return; var idx=Items.IndexOf(item); if(idx<=0) return; Items.Move(idx,idx-1); await PersistOrderAsync(); }
+    [RelayCommand] public async Task MoveItemDownAsync(ListItemViewModel? item){ if(item==null) return; var idx=Items.IndexOf(item); if(idx<0||idx>=Items.Count-1) return; Items.Move(idx,idx+1); await PersistOrderAsync(); }
+    public async Task PersistOrderAsync(){ for(int i=0;i<Items.Count;i++) Items[i].Model.SortOrder=i; if(_data!=null && Model.Id!=0) await _data.ReorderItemsAsync(Model.Id, Items.Select(x=>x.Id).ToList()); }
+}
+public partial class MainViewModel : ObservableObject
+{
+    private readonly IDataService _data;
+    public MainViewModel(IDataService data){ _data=data; }
+    public ObservableCollection<ListViewModel> Lists { get; } = new();
+    public ObservableCollection<ListViewModel> FilteredLists { get; } = new();
+    public ObservableCollection<CategoryViewModel> Categories { get; } = new();
+    [ObservableProperty] private ListViewModel? _selectedList;
+    [ObservableProperty] private string _searchText = "";
+    [ObservableProperty] private bool _isGridView;
+    [ObservableProperty] private SmartFilter _currentFilter = SmartFilter.All;
+    [ObservableProperty] private CategoryViewModel? _selectedCategory;
+    partial void OnSearchTextChanged(string value)=>ApplyFilter();
+    partial void OnCurrentFilterChanged(SmartFilter value)=>ApplyFilter();
+    partial void OnSelectedCategoryChanged(CategoryViewModel? value)=>ApplyFilter();
+    public async Task LoadAsync(){ Lists.Clear(); Categories.Clear(); foreach(var c in await _data.GetCategoriesAsync()){ var vm=new CategoryViewModel(c); vm.Sync(); Categories.Add(vm);} foreach(var l in await _data.GetListsAsync(true)) Lists.Add(new ListViewModel(l,_data)); ApplyFilter(); }
+    public void ApplyFilter()
+    {
+        FilteredLists.Clear();
+        IEnumerable<PadList> models = Lists.Select(x=>x.Model);
+        // Re-wrap search + filter using pure logic, preserving VM instances
+        var filtered = string.IsNullOrWhiteSpace(SearchText)
+            ? ListQuery.ApplyFilter(models, CurrentFilter, SelectedCategory?.Id).ToList()
+            : ListQuery.Search(ListQuery.ApplyFilter(models, CurrentFilter, SelectedCategory?.Id), SearchText).ToList();
+        var ids = filtered.Select(x=>x.Id).ToHashSet();
+        foreach(var vm in ListQuery.Sort(Lists.Where(x=>ids.Contains(x.Id)).Select(x=>x.Model)).Select(m=>Lists.First(x=>x.Model==m))) FilteredLists.Add(vm);
+    }
+    [RelayCommand] public async Task NewListAsync(){ var list=new PadList{Title="Untitled List",CategoryId=SelectedCategory?.Id}; await _data.SaveListAsync(list); var vm=new ListViewModel(list,_data); Lists.Insert(0,vm); ApplyFilter(); SelectedList=vm; }
+    [RelayCommand] public async Task DeleteSelectedAsync(){ if(SelectedList==null) return; await _data.DeleteListAsync(SelectedList.Id); Lists.Remove(SelectedList); SelectedList=null; ApplyFilter(); }
+    [RelayCommand] public async Task ArchiveSelectedAsync(){ if(SelectedList==null) return; await _data.ArchiveListAsync(SelectedList.Id,true); SelectedList.IsArchived=true; ApplyFilter(); }
+    [RelayCommand] public void ToggleViewMode(){ IsGridView=!IsGridView; }
+    [RelayCommand] public void SetFilter(string? name){ if(Enum.TryParse<SmartFilter>(name,true,out var f)) CurrentFilter=f; }
+}
