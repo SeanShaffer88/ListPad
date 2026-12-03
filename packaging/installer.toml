@@ -6,7 +6,7 @@
 # per release; build-setup.ps1 also passes --version from the csproj,
 # which wins.
 program_name = "ListPad"
-version = "0.1.1"
+version = "0.1.2"
 tagline = "Offline-first Windows list manager inspired by leafpad."
 exe_name = "ListPad.exe"
 publisher = "Sean Shaffer"
@@ -41,4 +41,4 @@ shareable = true
 open_source = true
 freeware = true
 commercial_use = true
-package_version = "0.1.1.0"
+package_version = "0.1.2.0"

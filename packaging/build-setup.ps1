@@ -3,18 +3,22 @@
 # Produces, in -OutDir:
 #   ListPad-v<Version>-x64-Setup.exe        (CrimsonInstall pack)
 #   ListPad-v<Version>-x64-Portable.zip     (exe + portable.txt)
-#   SHA256SUMS.txt                          (covers both)
+#   ListPadPortable_<PackageVersion>.paf.exe (PortableApps.com Format)
+#   SHA256SUMS.txt                          (covers all three)
 #
 # The packager is the pinned CrimsonInstall release exe: it is both the
 # pack tool and the stub it stamps + appends the bundle to. The pin is
 # verified against the hardcoded SHA256 below. Bump both together to
-# move packager versions.
+# move packager versions. The PortableApps.com Installer is likewise
+# hash-pinned; it compiles the tree `crimsoninstall paf-tree` generates.
 #
-# A PortableApps.com (.paf.exe) asset was dropped from v0.1.1: the
-# official PortableApps.com Installer is an interactive wizard, and
-# invoking it from CI hung the release run (it waits for clicks that
-# never come on a headless runner). The [paf] section stays in
-# installer.toml for a future build on an interactive machine.
+# History: the .paf.exe was dropped from v0.1.1 because the official
+# PortableApps.com Installer is an interactive wizard and invoking it
+# from CI hung the release run (CrimsonInstall waited forever for it
+# to exit). It is back in v0.1.2: CrimsonInstall v0.8.1 fixes the
+# unattended invoke (the generated tree is validated complete before
+# invoking, and the invoke is bounded by a timeout), so a headless
+# hang cannot recur silently.
 #
 # Every packager CLI call that returns JSON goes through
 # Invoke-CrimsonJson (Start-Process with output redirected to a file):
@@ -23,7 +27,7 @@
 #
 # Usage:
 #   pwsh -File packaging/build-setup.ps1 -PayloadDir payload
-#       [-Version 0.1.1] [-PackagerExe <path>] [-OutDir dist-installer]
+#       [-Version 0.1.2] [-PackagerExe <path>] [-OutDir dist-installer]
 # -Version defaults to src/ListPad/ListPad.csproj (the repo's one
 # version source) and is passed to pack as an override, so the
 # manifest's copy can never drift the shipped version.
@@ -58,16 +62,30 @@ function Invoke-CrimsonJson([string[]]$Arguments) {
 
 $repo = Split-Path -Parent $PSScriptRoot
 
-$CrimsonVersion = "0.7.1"
-$CrimsonSha256  = "65447b55ee85c68d9d1434c7f5619b5049abce296b16745693bea05ed0f81d2a"
+$CrimsonVersion = "0.8.1"
+$CrimsonSha256  = "1048e60f5cb5f3462508f63562e7f657c690bf70f663657bfdcac3517ba887e8"
 $CrimsonAsset   = "CrimsonInstall-v$CrimsonVersion-x64-Setup.exe"
 $CrimsonUrl     = "https://github.com/SeanShaffer88/CrimsonInstall/releases/download/v$CrimsonVersion/$CrimsonAsset"
+
+$PafInstallerVersion = "3.9.22"
+$PafInstallerFile    = "PortableApps.comInstaller_$PafInstallerVersion.paf.exe"
+$PafInstallerSha256  = "689456f1fb1320c45e82a077afe6b87fb388fd3f75c41d9ee9ce8d45f3966b67"
+$PafInstallerUrls    = @(
+    "https://master.dl.sourceforge.net/project/portableapps/PortableApps.com%20Installer/$PafInstallerFile",
+    "https://sourceforge.net/projects/portableapps/files/PortableApps.com%20Installer/$PafInstallerFile/download",
+    "https://downloads.sourceforge.net/project/portableapps/PortableApps.com%20Installer/$PafInstallerFile"
+)
 
 if (-not $Version) {
     $proj = [xml](Get-Content (Join-Path $repo "src/ListPad/ListPad.csproj"))
     $Version = ($proj.Project.PropertyGroup | Where-Object { $_.Version } | Select-Object -First 1).Version
     if (-not $Version) { throw "Could not read <Version> from src/ListPad/ListPad.csproj." }
 }
+# PackageVersion: the manifest version zero-padded to 4 numeric parts.
+$parts = @($Version.Split('.'))
+while ($parts.Count -lt 4) { $parts += "0" }
+$PackageVersion = ($parts[0..3] -join '.')
+
 if (-not $PayloadDir) {
     throw "Pass -PayloadDir <folder containing the published ListPad.exe> (dotnet publish src/ListPad/ListPad.csproj -c Release -r win-x64 --self-contained true -o payload)."
 }
@@ -88,6 +106,43 @@ if (-not $PackagerExe) {
 }
 $hash = (Get-FileHash $PackagerExe -Algorithm SHA256).Hash.ToLower()
 if ($hash -ne $CrimsonSha256) { throw "CrimsonInstall packager SHA256 mismatch: got $hash, pin says $CrimsonSha256." }
+
+# --- PortableApps.com Installer: cached or downloaded (hash-pinned) ---
+$pafInstallerDownload = Join-Path (Join-Path $repo "packaging/.tools") $PafInstallerFile
+$pafHashOk = $false
+if (Test-Path $pafInstallerDownload) {
+    $pafHashOk = ((Get-FileHash $pafInstallerDownload -Algorithm SHA256).Hash.ToLower() -eq $PafInstallerSha256)
+    if (-not $pafHashOk) { Remove-Item -LiteralPath $pafInstallerDownload -Force }
+}
+if (-not $pafHashOk) {
+    New-Item -ItemType Directory -Force (Split-Path -Parent $pafInstallerDownload) | Out-Null
+    foreach ($url in $PafInstallerUrls) {
+        try {
+            Write-Host "Downloading PortableApps.com Installer $PafInstallerVersion from $url ..."
+            # SourceForge serves Invoke-WebRequest an HTML interstitial page
+            # instead of the file (seen in the v0.1.1 release run, where both
+            # URLs "downloaded" in ~2s and failed the hash). curl.exe with a
+            # browser user agent gets the real binary; the hash pin below is
+            # still the judge. Fall back to Invoke-WebRequest if curl fails.
+            $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
+            $fetched = $false
+            if ($curl) {
+                & curl.exe -L --fail --retry 3 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" -o $pafInstallerDownload $url
+                $fetched = ($LASTEXITCODE -eq 0) -and (Test-Path $pafInstallerDownload)
+            }
+            if (-not $fetched) {
+                Invoke-WebRequest -Uri $url -OutFile $pafInstallerDownload -UserAgent "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+            }
+        } catch {
+            Write-Host "Download failed: $($_.Exception.Message)"
+            continue
+        }
+        if ((Get-FileHash $pafInstallerDownload -Algorithm SHA256).Hash.ToLower() -eq $PafInstallerSha256) { $pafHashOk = $true; break }
+        Write-Host "SHA256 mismatch for that download; trying the next URL."
+        Remove-Item -LiteralPath $pafInstallerDownload -Force -ErrorAction SilentlyContinue
+    }
+}
+if (-not $pafHashOk) { throw "Could not obtain the PortableApps.com Installer with the pinned SHA256 $PafInstallerSha256 from any known URL." }
 
 # Pack from a copy: the tool and the stub are the same file, and pack
 # must never read a file it might also be treated as output for.
@@ -156,8 +211,35 @@ try {
     Compress-Archive -Path (Join-Path $portablePayload "ListPad.exe"), (Join-Path $portablePayload "portable.txt") -DestinationPath $zipPath
     Write-Host "Packed $zipName"
 
-    # --- SHA256SUMS.txt covering both assets ---
-    $assetNames = @($setupName, $zipName)
+    # --- PAF: paf-tree + the official PortableApps.com Installer ---
+    $sevenZip = (Get-Command "7z" -ErrorAction SilentlyContinue).Source
+    if (-not $sevenZip -and (Test-Path "C:\Program Files\7-Zip\7z.exe")) { $sevenZip = "C:\Program Files\7-Zip\7z.exe" }
+    if (-not $sevenZip) { throw "7-Zip (7z) not found — needed to extract the PortableApps.com Installer." }
+    $pafExtract = Join-Path $work "paf-installer"
+    New-Item -ItemType Directory -Force $pafExtract | Out-Null
+    & $sevenZip x -y "-o$pafExtract" $pafInstallerDownload | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "7z failed to extract $PafInstallerFile (exit $LASTEXITCODE)." }
+    $pafInstallerExe = Get-ChildItem -LiteralPath $pafExtract -Recurse -Filter "PortableApps.comInstaller.exe" | Select-Object -First 1
+    if (-not $pafInstallerExe) { throw "PortableApps.comInstaller.exe not found inside the extracted $PafInstallerFile." }
+
+    $pafPayload = Stage-Payload "paf-payload" $true
+    $treeOut = Join-Path $work "ListPadPortable"
+    $paf = Invoke-CrimsonJson @('paf-tree',
+        '--manifest', $manifest,
+        '--payload', $pafPayload,
+        '--out', $treeOut,
+        '--invoke-installer', $pafInstallerExe.FullName,
+        '--json')
+    if ($paf.PSObject.Properties['ok'] -and -not $paf.ok) { throw "CrimsonInstall paf-tree failed." }
+
+    $produced = @(Get-ChildItem -LiteralPath $work -Filter "*.paf.exe" -File)
+    if ($produced.Count -ne 1) { throw "Expected exactly one new .paf.exe next to the tree, found $($produced.Count): $($produced.Name -join ', ')" }
+    $pafName = "ListPadPortable_$PackageVersion.paf.exe"
+    Copy-Item $produced[0].FullName (Join-Path $outDirPath $pafName) -Force
+    Write-Host "Packed $pafName (installer output: $($produced[0].Name))"
+
+    # --- SHA256SUMS.txt covering all three assets ---
+    $assetNames = @($setupName, $zipName, $pafName)
     $sumLines = foreach ($name in $assetNames) {
         $assetPath = Join-Path $outDirPath $name
         if (-not (Test-Path $assetPath)) { throw "Missing release asset: $assetPath" }
