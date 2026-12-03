@@ -29,19 +29,16 @@ jobs:
           dotnet test tests/ListPad.Tests/ListPad.Tests.csproj -c Release
       - name: Publish single-file app
         run: dotnet publish src/ListPad/ListPad.csproj -c Release -r win-x64 --self-contained true -o payload
-      - name: Package Setup.exe, Portable.zip, and .paf.exe (CrimsonInstall)
+      - name: Package Setup.exe and Portable.zip (CrimsonInstall)
         shell: pwsh
         run: ./packaging/build-setup.ps1 -PayloadDir payload -OutDir dist-installer
       - name: Verify the asset set is complete
         shell: pwsh
         run: |
           $ver = "${{ github.ref_name }}".TrimStart('v')
-          $parts = @($ver.Split('.')); while ($parts.Count -lt 4) { $parts += "0" }
-          $pkgVer = ($parts[0..3] -join '.')
           $expected = @(
             "dist-installer/ListPad-v$ver-x64-Setup.exe",
             "dist-installer/ListPad-v$ver-x64-Portable.zip",
-            "dist-installer/ListPadPortable_$pkgVer.paf.exe",
             "dist-installer/SHA256SUMS.txt"
           )
           $missing = @($expected | Where-Object { -not (Test-Path $_) })
@@ -66,18 +63,15 @@ jobs:
         run: |
           TAG="${{ github.ref_name }}"
           VER="${TAG#v}"
-          # PackageVersion: VER zero-padded to 4 parts (0.1.1 -> 0.1.1.0)
-          PKGVER="$VER"; while [ "$(echo "$PKGVER" | awk -F. '{print NF}')" -lt 4 ]; do PKGVER="${PKGVER}.0"; done
           SETUP="dist-installer/ListPad-v${VER}-x64-Setup.exe"
           ZIP="dist-installer/ListPad-v${VER}-x64-Portable.zip"
-          PAF="dist-installer/ListPadPortable_${PKGVER}.paf.exe"
           SUMS="dist-installer/SHA256SUMS.txt"
-          for f in "$SETUP" "$ZIP" "$PAF" "$SUMS"; do
+          for f in "$SETUP" "$ZIP" "$SUMS"; do
             [ -f "$f" ] || { echo "Missing asset: $f"; exit 1; }
           done
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" --title "ListPad $TAG" --notes-file notes.md
-            gh release upload "$TAG" "$SETUP" "$ZIP" "$PAF" "$SUMS" --clobber
+            gh release upload "$TAG" "$SETUP" "$ZIP" "$SUMS" --clobber
           else
-            gh release create "$TAG" "$SETUP" "$ZIP" "$PAF" "$SUMS" --title "ListPad $TAG" --notes-file notes.md
+            gh release create "$TAG" "$SETUP" "$ZIP" "$SUMS" --title "ListPad $TAG" --notes-file notes.md
           fi
