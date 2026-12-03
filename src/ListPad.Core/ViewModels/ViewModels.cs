@@ -11,7 +11,7 @@ public partial class CategoryViewModel : ObservableObject
     public CategoryViewModel(Category m){ Model=m; }
     public int Id => Model.Id;
     [ObservableProperty] private string _name = "";
-    [ObservableProperty] private string _colorHex = "#569CD6";
+    [ObservableProperty] private string _colorHex = "#DC2645";
     [ObservableProperty] private bool _isSelected;
     public void Sync(){ Name=Model.Name; ColorHex=Model.ColorHex; }
 }
@@ -44,6 +44,10 @@ public partial class ListViewModel : ObservableObject
     public int CheckedCount => Items.Count(i=>i.IsChecked);
     public DateTime ModifiedAt => Model.ModifiedAt;
     public string? CategoryColor { get; set; }
+    public string? CategoryName { get; set; }
+    // Presentation-only helpers for the Leafpad-style card: the first few
+    // item texts as bullet lines, shown under the card's metadata row.
+    public string PreviewText => string.Join("\n", Items.Take(3).Select(i => "• " + i.Text));
     partial void OnTitleChanged(string value){ Model.Title=ListQuery.NormalizeTitle(value); }
     partial void OnIsPinnedChanged(bool value){ Model.IsPinned=value; }
     [RelayCommand] public async Task TogglePinAsync(){ IsPinned=!IsPinned; if(_data!=null) await _data.SaveListAsync(Model); }
@@ -68,7 +72,7 @@ public partial class MainViewModel : ObservableObject
     partial void OnSearchTextChanged(string value)=>ApplyFilter();
     partial void OnCurrentFilterChanged(SmartFilter value)=>ApplyFilter();
     partial void OnSelectedCategoryChanged(CategoryViewModel? value)=>ApplyFilter();
-    public async Task LoadAsync(){ Lists.Clear(); Categories.Clear(); foreach(var c in await _data.GetCategoriesAsync()){ var vm=new CategoryViewModel(c); vm.Sync(); Categories.Add(vm);} foreach(var l in await _data.GetListsAsync(true)) Lists.Add(new ListViewModel(l,_data)); ApplyFilter(); }
+    public async Task LoadAsync(){ Lists.Clear(); Categories.Clear(); foreach(var c in await _data.GetCategoriesAsync()){ var vm=new CategoryViewModel(c); vm.Sync(); Categories.Add(vm);} foreach(var l in await _data.GetListsAsync(true)){ var vm=new ListViewModel(l,_data); var cat=Categories.FirstOrDefault(c=>c.Id==l.CategoryId); vm.CategoryColor=cat?.ColorHex; vm.CategoryName=cat?.Name; Lists.Add(vm); } ApplyFilter(); }
     public void ApplyFilter()
     {
         FilteredLists.Clear();
