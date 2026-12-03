@@ -1,14 +1,58 @@
-
-<Window x:Class="ListPad.Views.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="clr-namespace:ListPad.Core.ViewModels;assembly=ListPad.Core" xmlns:conv="clr-namespace:ListPad.Converters" Title="ListPad" Width="1200" Height="760" Background="{DynamicResource WindowBackgroundBrush}">
+<Window x:Class="ListPad.Views.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="clr-namespace:ListPad.Core.ViewModels;assembly=ListPad.Core" xmlns:conv="clr-namespace:ListPad.Converters" Title="ListPad" Width="1200" Height="760" MinWidth="960" MinHeight="560" Background="{DynamicResource WindowBackgroundBrush}">
  <Window.Resources>
   <conv:HexToBrushConverter x:Key="HexToBrush"/>
+  <!-- Leafpad-style list card: rounded border, pin + bold title + chevron on
+       the first row, calendar/clock metadata and a category chip on the
+       second row, and a short item preview below. Used by both the stacked
+       List view and the two-column Grid (WrapPanel) view. -->
   <DataTemplate x:Key="ListCardTemplate" DataType="{x:Type vm:ListViewModel}">
-   <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="12" Margin="4">
-    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-     <Ellipse Grid.Column="0" Width="10" Height="10" Fill="{Binding CategoryColor, Converter={StaticResource HexToBrush}}" Margin="0,0,8,0" VerticalAlignment="Center"/>
-     <StackPanel Grid.Column="1"><TextBlock Text="{Binding Title}" Foreground="{DynamicResource PrimaryTextBrush}" FontSize="14" FontWeight="SemiBold"/><TextBlock Text="{Binding ItemCount, StringFormat={}{0} items}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12"/><TextBlock Text="{Binding ModifiedAt}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11"/></StackPanel>
-     <TextBlock Grid.Column="2" Text="★" Foreground="{DynamicResource PinnedStarBrush}" Visibility="{Binding IsPinned, Converter={StaticResource BoolToVisibility}}" FontSize="16"/>
-    </Grid></Border>
+   <Border Background="{DynamicResource CardBrush}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="4">
+    <Border.Style>
+     <Style TargetType="Border">
+      <Setter Property="BorderBrush" Value="{Binding CategoryColor, Converter={StaticResource HexToBrush}}"/>
+      <Style.Triggers>
+       <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentCrimsonBrush}"/>
+       </DataTrigger>
+      </Style.Triggers>
+     </Style>
+    </Border.Style>
+    <StackPanel>
+     <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <TextBlock Grid.Column="0" Text="&#xE718;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="{DynamicResource PinnedBrush}" Visibility="{Binding IsPinned, Converter={StaticResource BoolToVisibility}}" Margin="0,2,8,0" VerticalAlignment="Top"/>
+      <TextBlock Grid.Column="1" Text="{Binding Title}" Foreground="{DynamicResource PrimaryTextBrush}" FontSize="14" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+      <TextBlock Grid.Column="2" Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" Margin="8,2,0,0" VerticalAlignment="Top"/>
+     </Grid>
+     <Grid Margin="0,8,0,0">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <TextBlock Grid.Column="0" Text="&#xE787;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+      <TextBlock Grid.Column="1" Text="{Binding ModifiedAt, StringFormat={}{0:dd.MM.yyyy}}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11" Margin="4,0,10,0" VerticalAlignment="Center"/>
+      <TextBlock Grid.Column="2" Text="&#xE823;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+      <TextBlock Grid.Column="3" Text="{Binding ModifiedAt, StringFormat={}{0:HH:mm}}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11" Margin="4,0,0,0" VerticalAlignment="Center"/>
+      <TextBlock Grid.Column="4" Text="{Binding ItemCount, StringFormat={}· {0} items}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"/>
+      <Border Grid.Column="6" CornerRadius="8" BorderThickness="1" BorderBrush="{Binding CategoryColor, Converter={StaticResource HexToBrush}}" Padding="7,1" VerticalAlignment="Center">
+       <Border.Style>
+        <Style TargetType="Border">
+         <Style.Triggers>
+          <DataTrigger Binding="{Binding CategoryName}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+         </Style.Triggers>
+        </Style>
+       </Border.Style>
+       <TextBlock Text="{Binding CategoryName}" Foreground="{Binding CategoryColor, Converter={StaticResource HexToBrush}}" FontSize="11" FontWeight="SemiBold"/>
+      </Border>
+     </Grid>
+     <TextBlock Text="{Binding PreviewText}" Foreground="{DynamicResource PrimaryTextBrush}" FontSize="12" TextWrapping="Wrap" MaxHeight="52" TextTrimming="WordEllipsis" Margin="0,8,0,0">
+      <TextBlock.Style>
+       <Style TargetType="TextBlock">
+        <Style.Triggers>
+         <DataTrigger Binding="{Binding PreviewText}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+        </Style.Triggers>
+       </Style>
+      </TextBlock.Style>
+     </TextBlock>
+    </StackPanel>
+   </Border>
   </DataTemplate>
  </Window.Resources>
  <Window.InputBindings>
@@ -17,39 +61,70 @@
   <KeyBinding Key="Delete" Command="{Binding DeleteSelectedCommand}"/>
  </Window.InputBindings>
  <DockPanel>
-  <Grid DockPanel.Dock="Top" Background="{DynamicResource SurfaceBrush}">
-   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-   <TextBlock Text="ListPad" FontSize="18" FontWeight="SemiBold" Margin="12,8"/>
-   <TextBox x:Name="SearchBox" Grid.Column="1" Margin="8" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" KeyDown="SearchBox_KeyDown"/>
-   <ToggleButton Grid.Column="2" Content="Grid" IsChecked="{Binding IsGridView}" Margin="4,8"/>
-   <Button Grid.Column="3" Content="Settings" Margin="4,8" Click="Settings_Click"/>
-  </Grid>
+  <!-- Top bar. The Grid toggle and Settings get explicit minimum widths,
+       full padding, and vertical centering, with a 12px right inset, so
+       nothing sits flush against the window edge or clips. The toggle is
+       themed by the ToggleButton style in ThemeCharcoalCrimson.xaml; it
+       previously fell back to the light Windows default. -->
+  <Border DockPanel.Dock="Top" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="12,8">
+   <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <TextBlock Text="ListPad" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
+    <TextBox x:Name="SearchBox" Grid.Column="1" Margin="12,0" VerticalAlignment="Center" MinHeight="32" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" KeyDown="SearchBox_KeyDown"/>
+    <ToggleButton Grid.Column="2" Content="Grid" IsChecked="{Binding IsGridView}" MinWidth="68" Margin="0,0,8,0" Padding="12,6" VerticalAlignment="Center"/>
+    <Button Grid.Column="3" Content="Settings" MinWidth="88" Padding="12,6" VerticalAlignment="Center" Click="Settings_Click"/>
+   </Grid>
+  </Border>
   <Grid>
    <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="360"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
    <!-- Navigation -->
-   <Border Grid.Column="0" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0" Padding="10">
+   <Border Grid.Column="0" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0" Padding="10">
     <StackPanel>
      <Button Content="All Lists" Click="FilterAll_Click" Margin="0,2"/><Button Content="Pinned" Click="FilterPinned_Click" Margin="0,2"/><Button Content="Today" Click="FilterToday_Click" Margin="0,2"/><Button Content="Archived" Click="FilterArchived_Click" Margin="0,2"/>
-     <TextBlock Text="CATEGORIES" FontWeight="SemiBold" Margin="0,16,0,6"/>
-     <ListBox ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory}"><ListBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal"><Ellipse Width="10" Height="10" Fill="{Binding ColorHex, Converter={StaticResource HexToBrush}}" Margin="0,0,8,0"/><TextBlock Text="{Binding Name}"/></StackPanel></DataTemplate></ListBox.ItemTemplate></ListBox>
+     <TextBlock Text="CATEGORIES" FontWeight="SemiBold" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,16,0,6"/>
+     <ListBox ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory}"><ListBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal" Margin="2,3"><Ellipse Width="10" Height="10" Fill="{Binding ColorHex, Converter={StaticResource HexToBrush}}" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding Name}"/></StackPanel></DataTemplate></ListBox.ItemTemplate></ListBox>
      <Button Content="+ Add Category" Click="AddCategory_Click" Margin="0,8"/>
      <Button Content="Export DB" Click="Export_Click" Margin="0,2"/><Button Content="Import DB" Click="Import_Click" Margin="0,2"/>
     </StackPanel>
    </Border>
-   <!-- Middle -->
+   <!-- Middle: the list of lists, as cards -->
    <DockPanel Grid.Column="1">
-    <Button DockPanel.Dock="Bottom" Content="+ New List" Command="{Binding NewListCommand}" Margin="8"/>
+    <Button DockPanel.Dock="Bottom" Content="+ New List" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding NewListCommand}" Margin="8"/>
     <TextBlock DockPanel.Dock="Top" Text="No lists yet. Press Ctrl+N to create one." Margin="12"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding FilteredLists.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
-    <ListBox x:Name="ListsBox" ItemsSource="{Binding FilteredLists}" SelectedItem="{Binding SelectedList}" ItemTemplate="{StaticResource ListCardTemplate}"/>
+    <ListBox x:Name="ListsBox" ItemsSource="{Binding FilteredLists}" SelectedItem="{Binding SelectedList}" ItemTemplate="{StaticResource ListCardTemplate}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Padding="4"/>
    </DockPanel>
    <!-- Detail -->
-   <Border Grid.Column="2" Padding="16" Background="{DynamicResource SurfaceBrush}">
+   <Border Grid.Column="2" Padding="16" Background="{DynamicResource PanelBrush}">
     <DockPanel DataContext="{Binding SelectedList}">
-     <TextBox DockPanel.Dock="Top" Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}" FontSize="20" FontWeight="SemiBold"/>
-     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,8"><Button Content="Pin / Unpin" Command="{Binding TogglePinCommand}"/><Button Content="Archive" Click="Archive_Click" Margin="8,0,0,0"/></StackPanel>
-     <DockPanel DockPanel.Dock="Bottom"><Button DockPanel.Dock="Right" Content="Add" Command="{Binding AddItemCommand}"/><TextBox Text="{Binding NewItemText, UpdateSourceTrigger=PropertyChanged}" KeyDown="AddItem_KeyDown"/></DockPanel>
-     <ListBox x:Name="ItemsBox" ItemsSource="{Binding Items}" AllowDrop="True" PreviewMouseMove="Items_PreviewMouseMove" Drop="Items_Drop" DragOver="Items_DragOver">
-      <ListBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal" Margin="4"><CheckBox IsChecked="{Binding IsChecked}"/><TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" MinWidth="260"/><ComboBox SelectedValue="{Binding Priority}"/><Button Content="↑" Command="{Binding DataContext.MoveItemUpCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"/><Button Content="↓" Command="{Binding DataContext.MoveItemDownCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"/><Button Content="✕" Command="{Binding DataContext.DeleteItemCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
+     <TextBox DockPanel.Dock="Top" Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}" FontSize="20" FontWeight="SemiBold" Background="Transparent" BorderThickness="0" Padding="0"/>
+     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,6,0,0">
+      <Border CornerRadius="8" BorderThickness="1" BorderBrush="{Binding CategoryColor, Converter={StaticResource HexToBrush}}" Padding="7,1" VerticalAlignment="Center">
+       <Border.Style>
+        <Style TargetType="Border">
+         <Style.Triggers>
+          <DataTrigger Binding="{Binding CategoryName}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+         </Style.Triggers>
+        </Style>
+       </Border.Style>
+       <TextBlock Text="{Binding CategoryName}" Foreground="{Binding CategoryColor, Converter={StaticResource HexToBrush}}" FontSize="11" FontWeight="SemiBold"/>
+      </Border>
+      <TextBlock Text="{Binding ModifiedAt, StringFormat={}{0:dd.MM.yyyy HH:mm}}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11" VerticalAlignment="Center" Margin="8,0,0,0"/>
+     </StackPanel>
+     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,10"><Button Content="Pin / Unpin" Command="{Binding TogglePinCommand}"/><Button Content="Archive" Click="Archive_Click" Margin="8,0,0,0"/></StackPanel>
+     <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0"><Button DockPanel.Dock="Right" Content="Add" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding AddItemCommand}" Margin="8,0,0,0"/><TextBox Text="{Binding NewItemText, UpdateSourceTrigger=PropertyChanged}" KeyDown="AddItem_KeyDown" VerticalAlignment="Center"/></DockPanel>
+     <ListBox x:Name="ItemsBox" ItemsSource="{Binding Items}" AllowDrop="True" PreviewMouseMove="Items_PreviewMouseMove" Drop="Items_Drop" DragOver="Items_DragOver" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+      <ListBox.ItemTemplate><DataTemplate>
+       <Border Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="4,3">
+        <StackPanel Orientation="Horizontal">
+         <CheckBox IsChecked="{Binding IsChecked}" VerticalAlignment="Center"/>
+         <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" MinWidth="240" Background="Transparent" BorderThickness="0" VerticalAlignment="Center"/>
+         <ComboBox SelectedValue="{Binding Priority}" MinWidth="90" VerticalAlignment="Center" Margin="6,0,0,0"/>
+         <Button Content="↑" Style="{StaticResource IconButtonStyle}" ToolTip="Move item up" Command="{Binding DataContext.MoveItemUpCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+         <Button Content="↓" Style="{StaticResource IconButtonStyle}" ToolTip="Move item down" Command="{Binding DataContext.MoveItemDownCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" Margin="2,0,0,0" VerticalAlignment="Center"/>
+         <Button Content="✕" Style="{StaticResource IconButtonStyle}" ToolTip="Delete item" Foreground="{DynamicResource DangerBrush}" Command="{Binding DataContext.DeleteItemCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" Margin="2,0,0,0" VerticalAlignment="Center"/>
+        </StackPanel>
+       </Border>
+      </DataTemplate></ListBox.ItemTemplate>
      </ListBox>
     </DockPanel>
    </Border>

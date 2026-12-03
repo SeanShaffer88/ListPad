@@ -5,7 +5,10 @@ public partial class MainWindow : Window
 {
     private MainViewModel Vm => (MainViewModel)DataContext;
     private Point _dragStart;
-    public MainWindow(){ InitializeComponent(); DataContext=new MainViewModel(App.DataService); Loaded+=async(_,_)=>{ await Vm.LoadAsync(); Vm.IsGridView=App.Settings.IsGridView; if(Vm.IsGridView) ListsBox.ItemsPanel=new System.Windows.Controls.ItemsPanelTemplate(new System.Windows.FrameworkElementFactory(typeof(System.Windows.Controls.WrapPanel))); }; PreviewKeyDown+=OnPreviewKeyDown; }
+    public MainWindow(){ InitializeComponent(); DataContext=new MainViewModel(App.DataService); Vm.PropertyChanged+=(_,e)=>{ if(e.PropertyName==nameof(MainViewModel.IsGridView)) ApplyViewMode(); }; Loaded+=async(_,_)=>{ await Vm.LoadAsync(); Vm.IsGridView=App.Settings.IsGridView; ApplyViewMode(); }; PreviewKeyDown+=OnPreviewKeyDown; }
+    // View-only: List view stacks cards full-width; Grid view uses a WrapPanel
+    // with a fixed item width so cards land in two columns in the middle pane.
+    private void ApplyViewMode(){ if(Vm.IsGridView){ var f=new System.Windows.FrameworkElementFactory(typeof(System.Windows.Controls.WrapPanel)); f.SetValue(System.Windows.Controls.WrapPanel.ItemWidthProperty, 174.0); ListsBox.ItemsPanel=new System.Windows.Controls.ItemsPanelTemplate(f); } else { ListsBox.ItemsPanel=new System.Windows.Controls.ItemsPanelTemplate(new System.Windows.FrameworkElementFactory(typeof(System.Windows.Controls.StackPanel))); } }
     private void OnPreviewKeyDown(object s, KeyEventArgs e){ if(e.Key==Key.F && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)){ SearchBox.Focus(); SearchBox.SelectAll(); e.Handled=true; } if(e.Key==Key.Delete && Vm.SelectedList!=null && !SearchBox.IsFocused){ if(DialogService.Confirm("Delete selected list?")) _=Vm.DeleteSelectedAsync(); e.Handled=true; } }
     private void SearchBox_KeyDown(object s, KeyEventArgs e){ if(e.Key==Key.Enter) Vm.ApplyFilter(); }
     private void AddItem_KeyDown(object s, KeyEventArgs e){ if(e.Key==Key.Enter && Vm.SelectedList!=null) _=Vm.SelectedList.AddItemAsync(); }

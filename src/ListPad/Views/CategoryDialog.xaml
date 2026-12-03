@@ -1,8 +1,8 @@
-<Window x:Class="ListPad.Views.CategoryDialog" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="New Category" Width="360" Height="220" WindowStartupLocation="CenterOwner" Background="{DynamicResource WindowBackgroundBrush}">
+<Window x:Class="ListPad.Views.CategoryDialog" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="New Category" Width="380" Height="240" WindowStartupLocation="CenterOwner" Background="{DynamicResource WindowBackgroundBrush}">
  <StackPanel Margin="16">
   <TextBlock Text="Name" Margin="0,0,0,4"/><TextBox x:Name="NameBox"/>
-  <TextBlock Text="Color (hex)" Margin="0,12,0,4"/><TextBox x:Name="ColorBox" Text="#569CD6"/>
-  <StackPanel Orientation="Horizontal" Margin="0,8,0,0"><Button Content="#569CD6" Click="PickBlue"/><Button Content="#CE9178" Click="PickOrange" Margin="6,0,0,0"/><Button Content="#B5CEA8" Click="PickGreen" Margin="6,0,0,0"/><Button Content="#F44747" Click="PickRed" Margin="6,0,0,0"/></StackPanel>
-  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0"><Button Content="Cancel" Click="Cancel_Click" Margin="0,0,8,0"/><Button Content="Create" Click="Ok_Click"/></StackPanel>
+  <TextBlock Text="Color (hex)" Margin="0,12,0,4"/><TextBox x:Name="ColorBox" Text="#DC2645"/>
+  <WrapPanel Margin="0,8,0,0"><Button Content="#DC2645" FontSize="11" Padding="8,4" Click="PickCrimson"/><Button Content="#E8A33D" FontSize="11" Padding="8,4" Click="PickAmber" Margin="6,0,0,0"/><Button Content="#7FB069" FontSize="11" Padding="8,4" Click="PickGreen" Margin="6,0,0,0"/><Button Content="#4EC9B0" FontSize="11" Padding="8,4" Click="PickTeal" Margin="6,0,0,0"/><Button Content="#B48EAD" FontSize="11" Padding="8,4" Click="PickViolet" Margin="6,0,0,0"/></WrapPanel>
+  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0"><Button Content="Cancel" Click="Cancel_Click" Margin="0,0,8,0"/><Button Content="Create" Style="{StaticResource PrimaryButtonStyle}" Click="Ok_Click"/></StackPanel>
  </StackPanel>
 </Window>
