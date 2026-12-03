@@ -6,4 +6,6 @@ public static class DialogService
     public static Category? PromptCategory(Window owner){ var dlg=new Views.CategoryDialog{Owner=owner}; return dlg.ShowDialog()==true ? dlg.Result : null; }
     public static string? PickExportFile(){ var d=new SaveFileDialog{Filter="SQLite database (*.db)|*.db", FileName="listpad.db"}; return d.ShowDialog()==true?d.FileName:null; }
     public static string? PickImportFile(){ var d=new OpenFileDialog{Filter="SQLite database (*.db)|*.db"}; return d.ShowDialog()==true?d.FileName:null; }
+    public static string? PickBackupFile(){ var d=new SaveFileDialog{Filter="ZIP backup (*.zip)|*.zip", FileName="listpad-backup.zip"}; return d.ShowDialog()==true?d.FileName:null; }
+    public static string? PickRestoreFile(){ var d=new OpenFileDialog{Filter="ZIP backup (*.zip)|*.zip"}; return d.ShowDialog()==true?d.FileName:null; }
 }
