@@ -12,7 +12,15 @@ TL;DR: A fast, offline Windows app for lists. No account. No cloud. No telemetry
 - Search list titles and item text as you type.
 - Switch between List view and Grid view.
 - Archive a list instead of deleting it. Find it later in Archived.
+- Hide a list to keep it out of the way. The eye toggle in the top bar shows hidden lists again (dimmed, with a HIDDEN chip). Hidden lists stay out of views, filters, and search while hidden.
+- Expand or collapse every card at once with the buttons above the list of lists, or use a card's own chevron.
+- Read mode in the detail pane renders item text formatted and read-only: `#` headings, `**bold**`, `*italic*`, `++underline++`, and `•` bullets.
 - Export and import the database file from the navigation pane.
+- Back up everything to one ZIP file, and restore from it, from the navigation pane.
+
+## Backup format
+
+A backup is a ZIP with one file in it, `backup.json`. The JSON has an `app` marker (`"ListPad"`), a `schemaVersion` (currently 1), the export time, and the full state: `categories`, `lists` (each with its `items`), and `settings`. Restore replaces all current lists and categories with the backup. The file is fully checked before anything changes, so a bad or foreign file is refused and your data is left alone.
 
 ## Look
 
@@ -47,6 +55,7 @@ The app project publishes as a self-contained single-file `win-x64` executable.
 - Core logic and data layer: tested on Linux with SQLite. Tests pass.
 - WPF compile: **Verified** — since v0.1.0 the `ci.yml` workflow builds the full solution and runs tests on `windows-latest`, and it is green.
 - Windows runtime (the app actually running on a PC): launch and the main window were field-verified on v0.1.1 from SEAN's screenshot on 2026-12-02. The v0.1.2 charcoal + crimson look is **Unverified** until he runs it.
+- v0.1.3 features (hide lists, expand/collapse all, read mode, ZIP backup/restore): Core logic, the schema v2 migration, and the backup round-trip are covered by the test suite. The WPF wiring and the rendered look are **Unverified** until the Windows CI gate and a real run.
 - Installing the .paf.exe through the PortableApps.com Platform: **Unverified**.
 - Release shape: tag-only via `release.yml` — `ListPad-v{VERSION}-x64-Setup.exe` (CrimsonInstall) + `ListPad-v{VERSION}-x64-Portable.zip` + `ListPadPortable_{VERSION}.0.paf.exe` + `SHA256SUMS.txt`. See DECISIONS.md.
 - Startup time and memory targets from the brief are **Unverified** until measured on Windows.

@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-02
+
+- Hide lists: a list can be hidden from the detail pane (Hide / Unhide). Hidden lists stay out of the list views, smart filters, and search until you turn on the eye toggle in the top bar ("Show hidden lists"). Shown hidden lists are dimmed and carry a HIDDEN chip on the card. Stored as a new `IsHidden` column; the database schema moves to version 2 with a migration that keeps all existing data.
+- Expand / collapse all: two buttons above the list of lists expand or collapse every card at once. Each card's chevron now works on its own too — collapsed cards show just the title and details row.
+- Read mode: the detail pane has a Read toggle. Read mode shows the list's items formatted and read-only — `#` headings, `**bold**`, `*italic*`, `++underline++`, and `•` bullets render the way Leafpad shows them. Edit mode is the same editable view as before.
+- Backup / restore as ZIP: Backup (ZIP) and Restore (ZIP) in the navigation pane. A backup is one ZIP file holding a JSON snapshot of all lists, categories, items, and settings. Restore replaces everything after a confirmation, and a bad or foreign backup file is rejected before anything is changed.
+
 ## [0.1.2] - 2026-12-02
 
 - New theme: charcoal + crimson, modeled on Leafpad's card layout. This replaces the VS Code Dark Modern blue theme. Window `#232323`, panels `#2B2B2B`, cards `#333333`, borders `#404040`, text `#E8E8E8`, accent crimson `#DC2645`.
