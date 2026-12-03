@@ -8,6 +8,7 @@ public interface IDataService
     Task<PadList> SaveListAsync(PadList list);
     Task DeleteListAsync(int id);
     Task ArchiveListAsync(int id, bool archived = true);
+    Task HideListAsync(int id, bool hidden = true);
     Task<IReadOnlyList<ListItem>> GetItemsAsync(int listId);
     Task<ListItem> SaveItemAsync(ListItem item);
     Task DeleteItemAsync(int id);

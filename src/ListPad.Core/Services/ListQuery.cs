@@ -4,9 +4,12 @@ public static class ListQuery
 {
     public static IEnumerable<PadList> Sort(IEnumerable<PadList> lists) =>
         lists.OrderByDescending(l => l.IsPinned).ThenByDescending(l => l.ModifiedAt);
-    public static IEnumerable<PadList> ApplyFilter(IEnumerable<PadList> lists, SmartFilter filter, int? categoryId = null, DateTime? nowUtc = null)
+    public static IEnumerable<PadList> ApplyFilter(IEnumerable<PadList> lists, SmartFilter filter, int? categoryId = null, DateTime? nowUtc = null, bool includeHidden = false)
     {
         var now = nowUtc ?? DateTime.UtcNow;
+        // Hidden lists are excluded from every view and filter unless the
+        // caller explicitly asks to show them.
+        if (!includeHidden) lists = lists.Where(l => !l.IsHidden);
         IEnumerable<PadList> q = filter switch
         {
             SmartFilter.Pinned => lists.Where(l => l.IsPinned && !l.IsArchived),
@@ -25,7 +28,11 @@ public static class ListQuery
             || (list.Description?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)
             || list.Items.Any(i => i.Text.Contains(query, StringComparison.OrdinalIgnoreCase));
     }
-    public static IEnumerable<PadList> Search(IEnumerable<PadList> lists, string query) => Sort(lists.Where(l => Matches(l, query)));
+    public static IEnumerable<PadList> Search(IEnumerable<PadList> lists, string query, bool includeHidden = false)
+    {
+        if (!includeHidden) lists = lists.Where(l => !l.IsHidden);
+        return Sort(lists.Where(l => Matches(l, query)));
+    }
     public static List<ListItem> Reorder(List<ListItem> items, int fromIndex, int toIndex)
     {
         if (fromIndex < 0 || fromIndex >= items.Count || toIndex < 0 || toIndex >= items.Count) return items;
