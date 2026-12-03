@@ -4,6 +4,7 @@ public class AppSettings
 {
     public int SchemaVersion { get; set; } = 1;
     public bool IsGridView { get; set; }
+    public bool ShowHidden { get; set; }
     public int? SelectedCategoryId { get; set; }
     public string SmartFilter { get; set; } = "All";
     public static string ResolveDataDirectory(string baseDir)

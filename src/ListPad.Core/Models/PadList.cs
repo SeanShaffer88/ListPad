@@ -9,6 +9,7 @@ public class PadList
     public int? CategoryId { get; set; }
     public bool IsPinned { get; set; }
     public bool IsArchived { get; set; }
+    public bool IsHidden { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime ModifiedAt { get; set; } = DateTime.UtcNow;
     public List<ListItem> Items { get; set; } = new();
