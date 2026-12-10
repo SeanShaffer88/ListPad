@@ -1,5 +1,11 @@
 # ListPad
 
+Make and organize lists on Windows, with categories, due dates, and offline storage.
+
+Choose the Windows installer, portable ZIP, or PortableApps edition. Create a list and add your first item.
+
+[Downloads](https://github.com/SeanShaffer88/ListPad/releases)
+
 TL;DR: A fast, offline Windows app for lists. No account. No cloud. No telemetry.
 
 ## What it does
