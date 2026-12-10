@@ -2,11 +2,20 @@
 
 Make and organize lists on Windows, with categories, due dates, and offline storage.
 
+**On this page:** [Start here](#start-here) · [Guide](#help-and-reference)
+
+## Start here
+
 Choose the Windows installer, portable ZIP, or PortableApps edition. Create a list and add your first item.
 
 [Downloads](https://github.com/SeanShaffer88/ListPad/releases)
 
 TL;DR: A fast, offline Windows app for lists. No account. No cloud. No telemetry.
+
+## Help and reference
+
+<details>
+<summary>Usage and troubleshooting</summary>
 
 ## What it does
 
@@ -44,6 +53,21 @@ The theme is charcoal + crimson, modeled on Leafpad's cards. Window `#232323`, p
 
 All data is local. The database is at `%LOCALAPPDATA%\ListPad\listpad.db` (SQLite). Settings are in `settings.json` next to it, with a `schema_version`. The app saves as you work. Portable builds (the zip and the .paf.exe) carry a `portable.txt` next to the exe: data then lives in a `Data` folder with the program, never in `%LOCALAPPDATA%`.
 
+## Status — honest notes
+
+- Core logic and data layer: tested on Linux with SQLite. Tests pass.
+- WPF compile: **Verified** — since v0.1.0 the `ci.yml` workflow builds the full solution and runs tests on `windows-latest`, and it is green.
+- Windows runtime (the app actually running on a PC): launch and the main window were field-verified on v0.1.1 from SEAN's screenshot on 2026-12-02. The v0.1.2 charcoal + crimson look is **Unverified** until he runs it.
+- v0.1.3 features (hide lists, expand/collapse all, read mode, ZIP backup/restore): Core logic, the schema v2 migration, and the backup round-trip are covered by the test suite. The WPF wiring and the rendered look are **Unverified** until the Windows CI gate and a real run.
+- Installing the .paf.exe through the PortableApps.com Platform: **Unverified**.
+- Release shape: tag-only via `release.yml` — `ListPad-v{VERSION}-x64-Setup.exe` (CrimsonInstall) + `ListPad-v{VERSION}-x64-Portable.zip` + `ListPadPortable_{VERSION}.0.paf.exe` + `SHA256SUMS.txt`. See DECISIONS.md.
+- Startup time and memory targets from the brief are **Unverified** until measured on Windows.
+
+</details>
+
+<details>
+<summary>Build, tests and automation</summary>
+
 ## Build
 
 You need Windows and the .NET 9 SDK (or Visual Studio 2022).
@@ -56,12 +80,4 @@ dotnet publish src/ListPad/ListPad.csproj -c Release -r win-x64 --self-contained
 
 The app project publishes as a self-contained single-file `win-x64` executable.
 
-## Status — honest notes
-
-- Core logic and data layer: tested on Linux with SQLite. Tests pass.
-- WPF compile: **Verified** — since v0.1.0 the `ci.yml` workflow builds the full solution and runs tests on `windows-latest`, and it is green.
-- Windows runtime (the app actually running on a PC): launch and the main window were field-verified on v0.1.1 from SEAN's screenshot on 2026-12-02. The v0.1.2 charcoal + crimson look is **Unverified** until he runs it.
-- v0.1.3 features (hide lists, expand/collapse all, read mode, ZIP backup/restore): Core logic, the schema v2 migration, and the backup round-trip are covered by the test suite. The WPF wiring and the rendered look are **Unverified** until the Windows CI gate and a real run.
-- Installing the .paf.exe through the PortableApps.com Platform: **Unverified**.
-- Release shape: tag-only via `release.yml` — `ListPad-v{VERSION}-x64-Setup.exe` (CrimsonInstall) + `ListPad-v{VERSION}-x64-Portable.zip` + `ListPadPortable_{VERSION}.0.paf.exe` + `SHA256SUMS.txt`. See DECISIONS.md.
-- Startup time and memory targets from the brief are **Unverified** until measured on Windows.
+</details>
