@@ -40,7 +40,10 @@ public partial class ListViewModel : ObservableObject
 {
     private readonly IDataService? _data;
     public PadList Model { get; }
-    public ListViewModel(PadList m, IDataService? data=null){ Model=m; _data=data; _title=m.Title; _isPinned=m.IsPinned; _isArchived=m.IsArchived; _isHidden=m.IsHidden; _tagsText=TagSet.Format(m.Tags); foreach(var i in m.Items.OrderBy(x=>x.SortOrder)) Items.Add(Wrap(i)); }
+    public ListViewModel(PadList m, IDataService? data=null){ Model=m; _data=data; _title=m.Title; _isPinned=m.IsPinned; _isArchived=m.IsArchived; _isHidden=m.IsHidden; _tagsText=TagSet.Format(m.Tags); Items.CollectionChanged += (_, _) => { OnPropertyChanged(nameof(ItemCount)); OnPropertyChanged(nameof(HasNoItems)); OnPropertyChanged(nameof(PreviewText)); }; foreach(var i in m.Items.OrderBy(x=>x.SortOrder)) Items.Add(Wrap(i)); }
+    /// <summary>True when the checklist has no rows yet (the editor's
+    /// inline empty state binds to this).</summary>
+    public bool HasNoItems => Items.Count == 0;
     private ListItemViewModel Wrap(ListItem i){ var vm=new ListItemViewModel(i); vm.TagsChanged=OnItemTagsChanged; return vm; }
     private async void OnItemTagsChanged(ListItemViewModel item){ if(_data!=null && item.Id!=0) await _data.SaveItemAsync(item.Model); }
     public int Id => Model.Id;
@@ -88,7 +91,15 @@ public partial class ListViewModel : ObservableObject
 public partial class MainViewModel : ObservableObject
 {
     private readonly IDataService _data;
-    public MainViewModel(IDataService data){ _data=data; FilteredLists.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasLists)); }
+    public MainViewModel(IDataService data){ _data=data; FilteredLists.CollectionChanged += (_, _) => { OnPropertyChanged(nameof(HasLists)); OnPropertyChanged(nameof(IsFilteredEmpty)); }; Lists.CollectionChanged += (_, _) => OnPropertyChanged(nameof(IsCollectionEmpty)); }
+    /// <summary>Desk layout state (rail/shelf/editor, compact mode).</summary>
+    public DeskLayoutState Layout { get; } = new();
+    /// <summary>No lists exist at all. The empty-collection state offers
+    /// New list, Paste, and an optional sample.</summary>
+    public bool IsCollectionEmpty => Lists.Count == 0;
+    /// <summary>Lists exist but the current filters hide every one. The
+    /// filtered-to-zero state offers Clear filters.</summary>
+    public bool IsFilteredEmpty => Lists.Count > 0 && FilteredLists.Count == 0;
     public ObservableCollection<ListViewModel> Lists { get; } = new();
     public ObservableCollection<ListViewModel> FilteredLists { get; } = new();
     public ObservableCollection<CategoryViewModel> Categories { get; } = new();
@@ -168,6 +179,22 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand] public void ExpandAll(){ foreach(var l in FilteredLists) l.IsExpanded=true; }
     [RelayCommand] public void CollapseAll(){ foreach(var l in FilteredLists) l.IsExpanded=false; }
     [RelayCommand] public void ToggleViewMode(){ IsGridView=!IsGridView; }
+    /// <summary>Clears every filter back to the plain All view. It must
+    /// NOT turn on Show hidden: clearing filters is not a reveal.</summary>
+    [RelayCommand] public void ClearFilters(){ SearchText=""; SelectedCategory=null; SelectedTag=null; IncludeArchived=false; CurrentFilter=SmartFilter.All; ApplyFilter(); }
+    /// <summary>The optional sample list for the empty-collection state.
+    /// It is only ever created by this explicit command, never
+    /// automatically, and it is a normal list the user can delete.</summary>
+    [RelayCommand] public async Task CreateSampleListAsync()
+    {
+        var list = new PadList { Title = "Sample: Weekend trip" };
+        await _data.SaveListAsync(list);
+        var order = 0;
+        foreach (var (text, done) in new[] { ("passport", true), ("charge phone", false), ("book the train", false) })
+            await _data.SaveItemAsync(new ListItem { ListId = list.Id, Text = text, IsChecked = done, SortOrder = order++ });
+        var vm = new ListViewModel(await _data.GetListWithItemsAsync(list.Id) ?? list, _data);
+        Lists.Insert(0, vm); RefreshTags(); ApplyFilter(); SelectedList = vm;
+    }
     [RelayCommand] public void SetFilter(string? name){ if(Enum.TryParse<SmartFilter>(name,true,out var f)) CurrentFilter=f; }
     /// <summary>Ctrl+Shift+N: asks the shell to show the category dialog.</summary>
     [RelayCommand] public void NewCategory(){ CategoryCreationRequested?.Invoke(); }

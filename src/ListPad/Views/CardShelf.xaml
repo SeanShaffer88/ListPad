@@ -1,0 +1,93 @@
+<UserControl x:Class="ListPad.Views.CardShelf" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="clr-namespace:ListPad.Core.ViewModels;assembly=ListPad.Core">
+ <UserControl.Resources>
+  <!-- Leafpad-style list card: rounded border, pin + bold title + chevron
+       on the first row, calendar/clock metadata and a category chip on
+       the second row, and a short item preview below. Used by both the
+       stacked List view and the two-column Grid (WrapPanel) view. -->
+  <DataTemplate x:Key="ListCardTemplate" DataType="{x:Type vm:ListViewModel}">
+   <Border Background="{DynamicResource CardBrush}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="4">
+    <Border.Style>
+     <Style TargetType="Border">
+      <Setter Property="BorderBrush" Value="{Binding CategoryColor, Converter={StaticResource HexToBrush}}"/>
+      <Style.Triggers>
+       <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentCrimsonBrush}"/>
+       </DataTrigger>
+       <DataTrigger Binding="{Binding IsHidden}" Value="True">
+        <Setter Property="Opacity" Value="0.55"/>
+       </DataTrigger>
+      </Style.Triggers>
+     </Style>
+    </Border.Style>
+    <StackPanel>
+     <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <TextBlock Grid.Column="0" Text="&#xE718;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="{DynamicResource PinnedBrush}" Visibility="{Binding IsPinned, Converter={StaticResource BoolToVisibility}}" Margin="0,2,8,0" VerticalAlignment="Top"/>
+      <TextBlock Grid.Column="1" Text="{Binding Title}" Foreground="{DynamicResource PrimaryTextBrush}" FontSize="14" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+      <Button Grid.Column="2" Style="{StaticResource IconButtonStyle}" Command="{Binding ToggleExpandCommand}" ToolTip="Expand or collapse this list" AutomationProperties.Name="Expand or collapse this list" AutomationProperties.HelpText="Shows or hides the item preview on this card" Margin="8,0,0,0" Padding="4,0" VerticalAlignment="Top">
+       <Grid>
+        <TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVisibility}}"/>
+        <TextBlock Text="&#xE76C;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" Visibility="{Binding IsExpanded, Converter={StaticResource InverseBoolToVisibility}}"/>
+       </Grid>
+      </Button>
+     </Grid>
+     <Grid Margin="0,8,0,0">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <TextBlock Grid.Column="0" Text="&#xE787;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+      <TextBlock Grid.Column="1" Text="{Binding ModifiedAt, StringFormat={}{0:dd.MM.yyyy}}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11" Margin="4,0,10,0" VerticalAlignment="Center"/>
+      <TextBlock Grid.Column="2" Text="&#xE823;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+      <TextBlock Grid.Column="3" Text="{Binding ModifiedAt, StringFormat={}{0:HH:mm}}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11" Margin="4,0,0,0" VerticalAlignment="Center"/>
+      <TextBlock Grid.Column="4" Text="{Binding ItemCount, StringFormat={}· {0} items}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"/>
+      <Border Grid.Column="5" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource SecondaryTextBrush}" Padding="7,1" VerticalAlignment="Center" Margin="8,0,0,0" Visibility="{Binding IsHidden, Converter={StaticResource BoolToVisibility}}">
+       <TextBlock Text="HIDDEN" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="10" FontWeight="SemiBold"/>
+      </Border>
+      <Border Grid.Column="7" CornerRadius="8" BorderThickness="1" BorderBrush="{Binding CategoryColor, Converter={StaticResource HexToBrush}}" Padding="7,1" VerticalAlignment="Center">
+       <Border.Style>
+        <Style TargetType="Border">
+         <Style.Triggers>
+          <DataTrigger Binding="{Binding CategoryName}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+         </Style.Triggers>
+        </Style>
+       </Border.Style>
+       <TextBlock Text="{Binding CategoryName}" Foreground="{Binding CategoryColor, Converter={StaticResource HexToBrush}}" FontSize="11" FontWeight="SemiBold"/>
+      </Border>
+     </Grid>
+     <Border Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVisibility}}">
+     <TextBlock Text="{Binding PreviewText}" Foreground="{DynamicResource PrimaryTextBrush}" FontSize="12" TextWrapping="Wrap" MaxHeight="52" TextTrimming="WordEllipsis" Margin="0,8,0,0">
+      <TextBlock.Style>
+       <Style TargetType="TextBlock">
+        <Style.Triggers>
+         <DataTrigger Binding="{Binding PreviewText}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+        </Style.Triggers>
+       </Style>
+      </TextBlock.Style>
+     </TextBlock>
+     </Border>
+    </StackPanel>
+   </Border>
+  </DataTemplate>
+ </UserControl.Resources>
+ <!-- The shelf: expand/collapse bar, the Include archived toggle, the
+      distinct empty states, the card list (recycling virtualization in
+      List view), and the New List action docked at the bottom. -->
+ <DockPanel>
+  <Button DockPanel.Dock="Bottom" Content="+ New List" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding NewListCommand}" Margin="8" AutomationProperties.Name="New list"/>
+  <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,6,8,0" Visibility="{Binding HasLists, Converter={StaticResource BoolToVisibility}}">
+   <Button Style="{StaticResource IconButtonStyle}" Command="{Binding ExpandAllCommand}" ToolTip="Expand all lists" AutomationProperties.Name="Expand all lists" Padding="6,2"><TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="12"/></Button>
+   <Button Style="{StaticResource IconButtonStyle}" Command="{Binding CollapseAllCommand}" ToolTip="Collapse all lists" AutomationProperties.Name="Collapse all lists" Padding="6,2" Margin="4,0,0,0"><TextBlock Text="&#xE70E;" FontFamily="Segoe MDL2 Assets" FontSize="12"/></Button>
+  </StackPanel>
+  <CheckBox DockPanel.Dock="Top" Content="Include archived" IsChecked="{Binding IncludeArchived}" Margin="12,4,8,0" AutomationProperties.Name="Include archived lists" AutomationProperties.HelpText="Search always includes archived lists. This also shows them in the normal view."/>
+  <!-- Empty collection: nothing exists yet. Offer creation and the
+       optional sample; a sample is never inserted on its own. -->
+  <StackPanel DockPanel.Dock="Top" Margin="12" Visibility="{Binding IsCollectionEmpty, Converter={StaticResource BoolToVisibility}}">
+   <TextBlock Text="No lists yet. Press Ctrl+N to create one." Foreground="{DynamicResource PrimaryTextBrush}" FontSize="13" TextWrapping="Wrap"/>
+   <Button Content="Add a sample list" Command="{Binding CreateSampleListCommand}" Margin="0,8,0,0" AutomationProperties.Name="Add a sample list" ToolTip="Creates one small sample list. You can delete it like any list."/>
+  </StackPanel>
+  <!-- Filtered to zero: lists exist, the filters hide them all. -->
+  <StackPanel DockPanel.Dock="Top" Margin="12" Visibility="{Binding IsFilteredEmpty, Converter={StaticResource BoolToVisibility}}">
+   <TextBlock Text="No lists match the current filters." Foreground="{DynamicResource PrimaryTextBrush}" FontSize="13" TextWrapping="Wrap"/>
+   <Button Content="Clear filters" Command="{Binding ClearFiltersCommand}" Margin="0,8,0,0" AutomationProperties.Name="Clear filters"/>
+  </StackPanel>
+  <ListBox x:Name="ListsBox" ItemsSource="{Binding FilteredLists}" SelectedItem="{Binding SelectedList}" ItemTemplate="{StaticResource ListCardTemplate}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Padding="4" AutomationProperties.Name="Lists" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"/>
+ </DockPanel>
+</UserControl>

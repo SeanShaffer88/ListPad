@@ -1,0 +1,58 @@
+<UserControl x:Class="ListPad.Views.ChecklistEditor" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:models="clr-namespace:ListPad.Core.Models;assembly=ListPad.Core">
+ <!-- The checklist editor: one stable instance for the whole window
+      lifetime. Layout changes only collapse its column; the editor is
+      never recreated, so draft text, focus, and scroll survive. -->
+ <Border Padding="16" Background="{DynamicResource PanelBrush}">
+  <Grid>
+   <DockPanel DataContext="{Binding SelectedList}" Visibility="{Binding DataContext.HasSelectedList, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisibility}}">
+    <Button DockPanel.Dock="Top" Content="← Back to lists" Click="Back_Click" HorizontalAlignment="Left" Margin="0,0,0,8" AutomationProperties.Name="Back to lists" Visibility="{Binding DataContext.Layout.IsCompact, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisibility}}"/>
+    <TextBox DockPanel.Dock="Top" Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}" FontSize="20" FontWeight="SemiBold" Background="Transparent" BorderThickness="0" Padding="0" AutomationProperties.Name="List title"/>
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,6,0,0">
+     <Border CornerRadius="8" BorderThickness="1" BorderBrush="{Binding CategoryColor, Converter={StaticResource HexToBrush}}" Padding="7,1" VerticalAlignment="Center">
+      <Border.Style>
+       <Style TargetType="Border">
+        <Style.Triggers>
+         <DataTrigger Binding="{Binding CategoryName}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+        </Style.Triggers>
+       </Style>
+      </Border.Style>
+      <TextBlock Text="{Binding CategoryName}" Foreground="{Binding CategoryColor, Converter={StaticResource HexToBrush}}" FontSize="11" FontWeight="SemiBold"/>
+     </Border>
+     <TextBlock Text="{Binding ModifiedAt, StringFormat={}{0:dd.MM.yyyy HH:mm}}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11" VerticalAlignment="Center" Margin="8,0,0,0"/>
+    </StackPanel>
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,10"><Button Content="Pin / Unpin" Command="{Binding TogglePinCommand}"/><Button Content="Archive" Click="Archive_Click" Margin="8,0,0,0"/><Button Content="Hide / Unhide" Click="Hide_Click" Margin="8,0,0,0"/><ToggleButton Content="Read" ToolTip="Read mode: formatted and read-only" AutomationProperties.Name="Read mode" IsChecked="{Binding DataContext.IsReadMode, RelativeSource={RelativeSource AncestorType=Window}}" Margin="8,0,0,0" Padding="12,6"/></StackPanel>
+    <DockPanel DockPanel.Dock="Top" Margin="0,8,0,0"><TextBlock Text="Tags" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBox Text="{Binding TagsText, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="List tags" AutomationProperties.HelpText="Comma-separated tags for this list"/></DockPanel>
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,8"><Button Content="Save as Template" Click="SaveTemplate_Click"/><Button Content="Export MD" Click="ExportMd_Click" Margin="8,0,0,0"/><Button Content="Export CSV" Click="ExportCsv_Click" Margin="8,0,0,0"/><Button Content="Export HTML" Click="ExportHtml_Click" Margin="8,0,0,0"/></StackPanel>
+    <TextBlock DockPanel.Dock="Top" Text="This list is empty. Add the first item below." Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12" Margin="0,4" Visibility="{Binding HasNoItems, Converter={StaticResource BoolToVisibility}}"/>
+    <DockPanel x:Name="AddItemPanel" DockPanel.Dock="Bottom" Margin="0,8,0,0"><Button DockPanel.Dock="Right" Content="Add" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding AddItemCommand}" Margin="8,0,0,0"/><TextBox Text="{Binding NewItemText, UpdateSourceTrigger=PropertyChanged}" KeyDown="AddItem_KeyDown" VerticalAlignment="Center" AutomationProperties.Name="New item text"/></DockPanel>
+    <Grid>
+    <ListBox x:Name="ItemsBox" ItemsSource="{Binding Items}" AllowDrop="True" PreviewMouseMove="Items_PreviewMouseMove" Drop="Items_Drop" DragOver="Items_DragOver" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="List items" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+     <ListBox.ItemTemplate><DataTemplate>
+      <Border Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="4,3">
+       <StackPanel Orientation="Horizontal">
+        <CheckBox IsChecked="{Binding IsChecked}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Text}"/>
+        <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" MinWidth="200" Background="Transparent" BorderThickness="0" VerticalAlignment="Center" AutomationProperties.Name="Item text"/>
+        <TextBox Text="{Binding TagsText, UpdateSourceTrigger=LostFocus}" MinWidth="90" Background="Transparent" BorderThickness="0" VerticalAlignment="Center" Margin="6,0,0,0" AutomationProperties.Name="Item tags" ToolTip="Item tags, comma-separated"/>
+        <ComboBox SelectedValue="{Binding Priority}" SelectedValuePath="Tag" MinWidth="90" VerticalAlignment="Center" Margin="6,0,0,0" AutomationProperties.Name="Item priority">
+         <ComboBoxItem Content="Low" Tag="{x:Static models:Priority.Low}"/>
+         <ComboBoxItem Content="Normal" Tag="{x:Static models:Priority.Normal}"/>
+         <ComboBoxItem Content="High" Tag="{x:Static models:Priority.High}"/>
+        </ComboBox>
+        <Button Content="↑" Style="{StaticResource IconButtonStyle}" ToolTip="Move item up" AutomationProperties.Name="Move item up" Command="{Binding DataContext.MoveItemUpCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+        <Button Content="↓" Style="{StaticResource IconButtonStyle}" ToolTip="Move item down" AutomationProperties.Name="Move item down" Command="{Binding DataContext.MoveItemDownCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" Margin="2,0,0,0" VerticalAlignment="Center"/>
+        <Button Content="✕" Style="{StaticResource IconButtonStyle}" ToolTip="Delete item" AutomationProperties.Name="Delete item" Foreground="{DynamicResource DangerBrush}" Command="{Binding DataContext.DeleteItemCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" Margin="2,0,0,0" VerticalAlignment="Center"/>
+       </StackPanel>
+      </Border>
+     </DataTemplate></ListBox.ItemTemplate>
+    </ListBox>
+    <!-- Read mode: the same items rendered formatted (headings, bold,
+         italic, underline, bullets) by Core's TextFormatter and shown
+         read-only. Code-behind builds the document and swaps visibility
+         with the editable item list. -->
+    <RichTextBox x:Name="ReadBox" IsReadOnly="True" Visibility="Collapsed" Background="{DynamicResource CardBrush}" Foreground="{DynamicResource PrimaryTextBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="8" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Read mode view"/>
+    </Grid>
+   </DockPanel>
+   <TextBlock Text="Select a list, or press Ctrl+N to create one." Foreground="{DynamicResource PrimaryTextBrush}" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding HasSelectedList, Converter={StaticResource InverseBoolToVisibility}}"/>
+  </Grid>
+ </Border>
+</UserControl>
