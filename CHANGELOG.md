@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Setup is now built with CrimsonInstall 0.17.0.
+
 ## [0.2.1] - 2026-12-13
 
 - Fix the New Category dialog. It now shows its Create and Cancel buttons at any screen scale. Create stays off while the name is empty. Enter confirms. Esc cancels.
