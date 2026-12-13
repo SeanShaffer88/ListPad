@@ -1,5 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using ListPad.Core.Services;
 using ListPad.Core.ViewModels;
 namespace ListPad.Views;
 
@@ -29,6 +31,28 @@ public partial class CardShelf : UserControl
             var f = new FrameworkElementFactory(typeof(VirtualizingStackPanel));
             ListsBox.ItemsPanel = new ItemsPanelTemplate(f);
         }
+    }
+
+    private void Paste_Click(object s, RoutedEventArgs e)
+    {
+        if (Window.GetWindow(this) is MainWindow w) w.OpenPasteDialog();
+    }
+
+    private void RowBox_KeyDown(object s, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && SearchBox.SelectedItem is SearchRowViewModel row) { Vm.OpenRow(row.ListId, row.ItemId); e.Handled = true; }
+    }
+    private void RowBox_DoubleClick(object s, MouseButtonEventArgs e)
+    {
+        if (SearchBox.SelectedItem is SearchRowViewModel row) Vm.OpenRow(row.ListId, row.ItemId);
+    }
+    private void DueBox_KeyDown(object s, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && DueBox.SelectedItem is DueRow row) { Vm.OpenRow(row.List.Id, row.Item.Id); e.Handled = true; }
+    }
+    private void DueBox_DoubleClick(object s, MouseButtonEventArgs e)
+    {
+        if (DueBox.SelectedItem is DueRow row) Vm.OpenRow(row.List.Id, row.Item.Id);
     }
 
     /// <summary>Returns focus to the selected card (compact Back path).</summary>

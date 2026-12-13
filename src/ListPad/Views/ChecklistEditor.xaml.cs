@@ -46,6 +46,51 @@ public partial class ChecklistEditor : UserControl
         return p;
     }
 
+    private void Paste_Click(object s, RoutedEventArgs e)
+    {
+        if (Window.GetWindow(this) is MainWindow w) w.OpenPasteDialog();
+    }
+
+    /// <summary>Item text saves on commit: focus leave is one edit, no
+    /// matter how many keystrokes it held.</summary>
+    private async void ItemText_LostFocus(object s, RoutedEventArgs e)
+    {
+        if ((s as FrameworkElement)?.DataContext is ListItemViewModel item && Vm.SelectedList != null)
+            await Vm.SelectedList.CommitItemTextAsync(item);
+    }
+
+    /// <summary>Scrolls to one item and focuses its text box (search and
+    /// Due rows open the exact item). Virtualization can delay the
+    /// container; one dispatcher retry covers the common case, and the
+    /// list itself keeps focus otherwise.</summary>
+    public void FocusItem(int? itemId)
+    {
+        if (itemId == null) { FocusItems(); return; }
+        var item = Vm.SelectedList?.Items.FirstOrDefault(i => i.Id == itemId.Value);
+        if (item == null) { FocusItems(); return; }
+        ItemsBox.ScrollIntoView(item);
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            var container = ItemsBox.ItemContainerGenerator.ContainerFromItem(item) as ListBoxItem;
+            if (container == null) { FocusItems(); return; }
+            container.Focus();
+            var box = FindTextBox(container);
+            box?.Focus();
+            box?.CaretIndex = box.Text.Length;
+        }), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+    private static TextBox? FindTextBox(DependencyObject root)
+    {
+        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+            if (child is TextBox tb && tb.GetBindingExpression(TextBox.TextProperty)?.ParentBinding.Path.Path == "Text") return tb;
+            var found = FindTextBox(child);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
     private void Back_Click(object s, RoutedEventArgs e)
     {
         Vm.Layout.BackToShelf();

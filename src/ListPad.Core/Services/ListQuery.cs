@@ -37,8 +37,12 @@ public static class ListQuery
         tag = tag.Trim();
         return TagSet.Contains(list.Tags, tag) || list.Items.Any(i => TagSet.Contains(i.Tags, tag));
     }
-    /// <summary>All sidebar/search criteria for one pass over the lists.</summary>
-    public sealed record FilterOptions(SmartFilter Filter = SmartFilter.All, int? CategoryId = null, string? Tag = null, bool IncludeArchived = false, bool IncludeHidden = false, string? Query = null, DateTime? NowUtc = null);
+    /// <summary>All sidebar/search criteria for one pass over the lists.
+    /// <see cref="FilterOptions.LocalToday"/> + <see cref="FilterOptions.Zone"/>
+    /// give the Today filter its civil semantics: a list counts as edited
+    /// today when its UTC edit instant falls on the local date in the
+    /// user's zone. Without them, Today falls back to the UTC date.</summary>
+    public sealed record FilterOptions(SmartFilter Filter = SmartFilter.All, int? CategoryId = null, string? Tag = null, bool IncludeArchived = false, bool IncludeHidden = false, string? Query = null, DateTime? NowUtc = null, DateOnly? LocalToday = null, TimeZoneInfo? Zone = null);
     /// <summary>
     /// The one combined filter (v0.2.0). Smart filter, category, tag, and
     /// text search all combine (AND). Archived handling: the Archived smart
@@ -53,7 +57,9 @@ public static class ListQuery
         IEnumerable<PadList> q = options.Filter switch
         {
             SmartFilter.Pinned => lists.Where(l => l.IsPinned && !l.IsArchived),
-            SmartFilter.Today => lists.Where(l => !l.IsArchived && l.ModifiedAt.Date == now.Date),
+            SmartFilter.Today => options.LocalToday is DateOnly localToday
+                ? lists.Where(l => !l.IsArchived && DeskRules.EditedOn(l.ModifiedAt, localToday, options.Zone ?? TimeZoneInfo.Local))
+                : lists.Where(l => !l.IsArchived && l.ModifiedAt.Date == now.Date),
             SmartFilter.Archived => lists.Where(l => l.IsArchived),
             _ => options.IncludeArchived ? lists : lists.Where(l => !l.IsArchived),
         };
@@ -81,4 +87,34 @@ public static class ListQuery
         return Reorder(items.OrderBy(i=>i.SortOrder).ToList(), idx, Math.Clamp(idx+delta,0,items.Count-1));
     }
     public static string NormalizeTitle(string? title) => string.IsNullOrWhiteSpace(title) ? "Untitled List" : title.Trim();
+}
+
+/// <summary>One row of the Due view: an incomplete item whose civil due
+/// date is today or earlier, with the list it belongs to.</summary>
+public sealed record DueRow(ListItem Item, PadList List, bool IsOverdue)
+{
+    public string GroupName => IsOverdue ? "Overdue" : "Due today";
+}
+
+/// <summary>The Due view's query. Hidden lists never leak (unless the
+/// caller shows hidden), archived lists are out (their items are filed
+/// away), and ordering is by due date, then list title.</summary>
+public static class DueQuery
+{
+    public static IReadOnlyList<DueRow> Build(IEnumerable<PadList> lists, DateOnly localToday, bool includeHidden = false)
+    {
+        var rows = new List<DueRow>();
+        foreach (var list in lists)
+        {
+            if (list.IsArchived) continue;
+            if (list.IsHidden && !includeHidden) continue;
+            foreach (var item in list.Items)
+            {
+                if (!DeskRules.IsDue(item, localToday)) continue;
+                var due = DateOnly.FromDateTime(item.DueDate!.Value);
+                rows.Add(new DueRow(item, list, due < localToday));
+            }
+        }
+        return rows.OrderBy(r => r.Item.DueDate).ThenBy(r => r.List.Title, StringComparer.OrdinalIgnoreCase).ToList();
+    }
 }

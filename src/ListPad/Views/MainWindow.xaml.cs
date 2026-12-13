@@ -32,6 +32,8 @@ public partial class MainWindow : Window
         RailPopup.Placement = PlacementMode.Bottom;
         Toolbar.SettingsRequested += Settings_Click;
         Vm.CategoryCreationRequested += async () => { var c = DialogService.PromptCategory(this); if (c != null) await Vm.AddCategoryAsync(c); };
+        Vm.ItemFocusRequested += (_, itemId) => Editor.FocusItem(itemId);
+        StartMidnightTimer();
         Vm.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(MainViewModel.IsGridView)) { Shelf.ApplyViewMode(); App.Settings.IsGridView = Vm.IsGridView; }
@@ -104,6 +106,28 @@ public partial class MainWindow : Window
 
     /// <summary>Compact Back path: focus returns to the selected card.</summary>
     public void FocusShelf() => Shelf.FocusSelectedCard();
+
+    /// <summary>Opens the paste dialog. The clipboard is read only when
+    /// the user presses the button inside the dialog.</summary>
+    public async void OpenPasteDialog()
+    {
+        var dlg = new PasteDialog(Vm.Lists.Select(l => l.Model), Vm.SelectedList?.Id) { Owner = this };
+        if (dlg.ShowDialog() != true) return;
+        await Vm.PasteChecklistAsync(dlg.PastedText, dlg.TargetListId);
+    }
+
+    // Local-midnight refresh for Edited today and Due: a timer set to
+    // the next local midnight, re-armed after it fires. Correctness on a
+    // real Windows run (sleep/resume) is Unverified.
+    private System.Windows.Threading.DispatcherTimer? _midnightTimer;
+    private void StartMidnightTimer()
+    {
+        var now = DateTime.Now;
+        var next = now.Date.AddDays(1).AddSeconds(5);
+        _midnightTimer = new System.Windows.Threading.DispatcherTimer { Interval = next - now };
+        _midnightTimer.Tick += (_, _) => { Vm.RefreshTimeViews(); StartMidnightTimer(); };
+        _midnightTimer.Start();
+    }
 
     // Automatic daily backup: silent when it runs; the Settings dialog
     // shows the last run time. A failure is logged, never blocking startup.

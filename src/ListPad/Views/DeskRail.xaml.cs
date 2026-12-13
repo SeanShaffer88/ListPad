@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using ListPad.Core.Models;
 using ListPad.Core.ViewModels;
 using ListPad.Services;
 namespace ListPad.Views;
@@ -19,6 +20,33 @@ public partial class DeskRail : UserControl
         CategoriesSection.Visibility = CategoriesSection.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
     private void ToggleTags_Click(object s, RoutedEventArgs e) =>
         TagsSection.Visibility = TagsSection.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+    private void SavedViewApply_Click(object s, RoutedEventArgs e)
+    {
+        if ((s as FrameworkElement)?.DataContext is SavedView view) Vm.ApplySavedView(view);
+    }
+    private async void SavedViewPin_Click(object s, RoutedEventArgs e)
+    {
+        if ((s as FrameworkElement)?.DataContext is SavedView view) await Vm.TogglePinSavedViewAsync(view);
+    }
+    private async void SavedViewRename_Click(object s, RoutedEventArgs e)
+    {
+        if ((s as FrameworkElement)?.DataContext is not SavedView view) return;
+        var owner = Window.GetWindow(this);
+        if (owner == null) return;
+        var name = DialogService.PromptText(owner, "Rename view", "View name", view.Name);
+        if (!string.IsNullOrWhiteSpace(name)) await Vm.RenameSavedViewAsync(view, name.Trim());
+    }
+    private async void SavedViewDelete_Click(object s, RoutedEventArgs e)
+    {
+        if ((s as FrameworkElement)?.DataContext is SavedView view) await Vm.DeleteSavedViewAsync(view);
+    }
+    private async void SaveView_Click(object s, RoutedEventArgs e)
+    {
+        var owner = Window.GetWindow(this);
+        if (owner == null) return;
+        var name = DialogService.PromptText(owner, "Save view", "View name", "");
+        if (!string.IsNullOrWhiteSpace(name)) await Vm.SaveCurrentViewAsync(name.Trim());
+    }
     private async void AddCategory_Click(object s, RoutedEventArgs e)
     {
         var owner = Window.GetWindow(this);

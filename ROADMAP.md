@@ -8,7 +8,10 @@ Version 0.2.0 adds tags, templates, per-list export and import, automatic daily 
 
 The desk redesign (draft PRs only, nothing shipped): Phase 0 data safety and the .NET 10 move are built and gated on their branch. Later phases add the desk layout, Inbox and Due views, linked checklists, and runs/Undo/safe restore. Each phase lands as its own draft PR for review.
 
-## Next checks
+## Next
+
+- Desk redesign Phases 0–2 are in draft PRs (data safety, the desk, capture/Due/views). Phases 3–4 (linked checklists; new runs, Undo, safe restore) follow on stacked branches.
+ checks
 
 - Try the new themes, the Settings dialog, and the tag filter in the Windows app. Check keyboard access and larger text.
 - Test backup and restore through the app. A changed or corrupt ZIP must be refused by its checksum, and the app must say clearly when a restore will replace existing lists.

@@ -22,7 +22,7 @@
     </StackPanel>
     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,10"><Button Content="Pin / Unpin" Command="{Binding TogglePinCommand}"/><Button Content="Archive" Click="Archive_Click" Margin="8,0,0,0"/><Button Content="Hide / Unhide" Click="Hide_Click" Margin="8,0,0,0"/><ToggleButton Content="Read" ToolTip="Read mode: formatted and read-only" AutomationProperties.Name="Read mode" IsChecked="{Binding DataContext.IsReadMode, RelativeSource={RelativeSource AncestorType=Window}}" Margin="8,0,0,0" Padding="12,6"/></StackPanel>
     <DockPanel DockPanel.Dock="Top" Margin="0,8,0,0"><TextBlock Text="Tags" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBox Text="{Binding TagsText, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="List tags" AutomationProperties.HelpText="Comma-separated tags for this list"/></DockPanel>
-    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,8"><Button Content="Save as Template" Click="SaveTemplate_Click"/><Button Content="Export MD" Click="ExportMd_Click" Margin="8,0,0,0"/><Button Content="Export CSV" Click="ExportCsv_Click" Margin="8,0,0,0"/><Button Content="Export HTML" Click="ExportHtml_Click" Margin="8,0,0,0"/></StackPanel>
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,8"><Button Content="Save as Template" Click="SaveTemplate_Click"/><Button Content="Paste items" Click="Paste_Click" Margin="8,0,0,0" ToolTip="Paste lines of text as items in this list"/><Button Content="Export MD" Click="ExportMd_Click" Margin="8,0,0,0"/><Button Content="Export CSV" Click="ExportCsv_Click" Margin="8,0,0,0"/><Button Content="Export HTML" Click="ExportHtml_Click" Margin="8,0,0,0"/></StackPanel>
     <TextBlock DockPanel.Dock="Top" Text="This list is empty. Add the first item below." Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12" Margin="0,4" Visibility="{Binding HasNoItems, Converter={StaticResource BoolToVisibility}}"/>
     <DockPanel x:Name="AddItemPanel" DockPanel.Dock="Bottom" Margin="0,8,0,0"><Button DockPanel.Dock="Right" Content="Add" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding AddItemCommand}" Margin="8,0,0,0"/><TextBox Text="{Binding NewItemText, UpdateSourceTrigger=PropertyChanged}" KeyDown="AddItem_KeyDown" VerticalAlignment="Center" AutomationProperties.Name="New item text"/></DockPanel>
     <Grid>
@@ -31,8 +31,9 @@
       <Border Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="4,3">
        <StackPanel Orientation="Horizontal">
         <CheckBox IsChecked="{Binding IsChecked}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Text}"/>
-        <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" MinWidth="200" Background="Transparent" BorderThickness="0" VerticalAlignment="Center" AutomationProperties.Name="Item text"/>
+        <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" MinWidth="200" Background="Transparent" BorderThickness="0" VerticalAlignment="Center" AutomationProperties.Name="Item text" LostFocus="ItemText_LostFocus"/>
         <TextBox Text="{Binding TagsText, UpdateSourceTrigger=LostFocus}" MinWidth="90" Background="Transparent" BorderThickness="0" VerticalAlignment="Center" Margin="6,0,0,0" AutomationProperties.Name="Item tags" ToolTip="Item tags, comma-separated"/>
+        <DatePicker SelectedDate="{Binding DueDate}" MinWidth="118" VerticalAlignment="Center" Margin="6,0,0,0" AutomationProperties.Name="Item due date" ToolTip="Due date. Leave empty for no due date."/>
         <ComboBox SelectedValue="{Binding Priority}" SelectedValuePath="Tag" MinWidth="90" VerticalAlignment="Center" Margin="6,0,0,0" AutomationProperties.Name="Item priority">
          <ComboBoxItem Content="Low" Tag="{x:Static models:Priority.Low}"/>
          <ComboBoxItem Content="Normal" Tag="{x:Static models:Priority.Normal}"/>

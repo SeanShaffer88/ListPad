@@ -7,8 +7,9 @@
    <StackPanel>
     <Button Content="All Lists" Click="FilterAll_Click" Margin="0,2" AutomationProperties.Name="All lists"/>
     <Button Content="Pinned" Click="FilterPinned_Click" Margin="0,2" AutomationProperties.Name="Pinned lists"/>
-    <Button Content="Today" Click="FilterToday_Click" Margin="0,2" AutomationProperties.Name="Edited today"/>
+    <Button Content="Edited today" Click="FilterToday_Click" Margin="0,2" AutomationProperties.Name="Edited today"/>
     <Button Content="Archived" Click="FilterArchived_Click" Margin="0,2" AutomationProperties.Name="Archived lists"/>
+    <Button Content="Due" Command="{Binding ShowDueCommand}" Margin="0,2" AutomationProperties.Name="Due items" AutomationProperties.HelpText="Shows incomplete items due today or overdue, across all lists."/>
     <Button Content="CATEGORIES" Click="ToggleCategories_Click" FontWeight="SemiBold" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,16,0,6" AutomationProperties.Name="Toggle categories section" HorizontalContentAlignment="Left"/>
     <StackPanel x:Name="CategoriesSection">
      <ListBox ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory}" AutomationProperties.Name="Categories"><ListBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal" Margin="2,3"><Ellipse Width="10" Height="10" Fill="{Binding ColorHex, Converter={StaticResource HexToBrush}}" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding Name}"/></StackPanel></DataTemplate></ListBox.ItemTemplate></ListBox>
@@ -18,6 +19,20 @@
     <StackPanel x:Name="TagsSection">
      <ListBox ItemsSource="{Binding AllTags}" SelectedItem="{Binding SelectedTag}" AutomationProperties.Name="Tags" AutomationProperties.HelpText="Pick a tag to show only lists with that tag. Clear the selection to show all."><ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" Margin="2,3"/></DataTemplate></ListBox.ItemTemplate></ListBox>
     </StackPanel>
+    <TextBlock Text="SAVED VIEWS" FontWeight="SemiBold" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,16,0,6"/>
+    <ListBox ItemsSource="{Binding SavedViews}" AutomationProperties.Name="Saved views">
+     <ListBox.ItemTemplate><DataTemplate>
+      <Grid Margin="2,3">
+       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+       <Button Grid.Column="0" Content="{Binding Name}" Click="SavedViewApply_Click" HorizontalContentAlignment="Left" ToolTip="Open this view" AutomationProperties.Name="{Binding Name}"/>
+       <TextBlock Grid.Column="1" Text="📌" VerticalAlignment="Center" Visibility="{Binding IsPinned, Converter={StaticResource BoolToVisibility}}"/>
+       <Button Grid.Column="2" Content="Pin" Click="SavedViewPin_Click" ToolTip="Pin or unpin this view" AutomationProperties.Name="Pin view" Padding="4,0"/>
+       <Button Grid.Column="3" Content="Rename" Click="SavedViewRename_Click" ToolTip="Rename this view" AutomationProperties.Name="Rename view" Padding="4,0"/>
+       <Button Grid.Column="4" Content="✕" Click="SavedViewDelete_Click" ToolTip="Delete this view" AutomationProperties.Name="Delete view" Padding="4,0"/>
+      </Grid>
+     </DataTemplate></ListBox.ItemTemplate>
+    </ListBox>
+    <Button Content="Save current view" Click="SaveView_Click" Margin="0,8" AutomationProperties.Name="Save current view"/>
     <TextBlock Text="TEMPLATES" FontWeight="SemiBold" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,16,0,6"/>
     <ListBox ItemsSource="{Binding Templates}" SelectedItem="{Binding SelectedTemplate}" DisplayMemberPath="Name" AutomationProperties.Name="Templates"/>
     <Button Content="New List from Template" Command="{Binding CreateFromSelectedTemplateCommand}" Margin="0,8,0,2"/>

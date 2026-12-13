@@ -24,11 +24,12 @@ public class SqliteDataService : IDataService
 {
     private readonly string _dbPath;
     private readonly IReadOnlyList<MigrationStep> _migrations;
+    private readonly TimeProvider _clock;
     public string DbPath => _dbPath;
     public SqliteDataService(string dbPath) : this(dbPath, SchemaMigrations.All) { }
     /// <summary>Test seam: a custom step list lets tests prove that a failed
     /// migration leaves the database untouched.</summary>
-    public SqliteDataService(string dbPath, IReadOnlyList<MigrationStep> migrations) { _dbPath = dbPath; _migrations = migrations; }
+    public SqliteDataService(string dbPath, IReadOnlyList<MigrationStep> migrations, TimeProvider? clock = null) { _dbPath = dbPath; _migrations = migrations; _clock = clock ?? TimeProvider.System; }
 
     private int MaxKnownVersion => Math.Max(1, _migrations.Count == 0 ? 1 : _migrations.Max(m => m.Version));
 
@@ -180,13 +181,14 @@ CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
 
     private static async Task<int> InsertListRowAsync(SqliteConnection c, SqliteTransaction tx, PadList list)
     {
-        await using var cmd = Cmd(c, tx, "INSERT INTO Lists(Title,Description,CategoryId,IsPinned,IsArchived,IsHidden,CreatedAt,ModifiedAt) VALUES($t,$d,$cat,$p,$a,$h,$c,$m); SELECT last_insert_rowid();");
+        await using var cmd = Cmd(c, tx, "INSERT INTO Lists(Title,Description,CategoryId,IsPinned,IsArchived,IsHidden,IsInbox,CreatedAt,ModifiedAt) VALUES($t,$d,$cat,$p,$a,$h,$ib,$c,$m); SELECT last_insert_rowid();");
         cmd.Parameters.AddWithValue("$t", list.Title);
         cmd.Parameters.AddWithValue("$d", (object?)list.Description ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$cat", (object?)list.CategoryId ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$p", list.IsPinned ? 1 : 0);
         cmd.Parameters.AddWithValue("$a", list.IsArchived ? 1 : 0);
         cmd.Parameters.AddWithValue("$h", list.IsHidden ? 1 : 0);
+        cmd.Parameters.AddWithValue("$ib", list.IsInbox ? 1 : 0);
         cmd.Parameters.AddWithValue("$c", F(list.CreatedAt));
         cmd.Parameters.AddWithValue("$m", F(list.ModifiedAt));
         return Convert.ToInt32(await cmd.ExecuteScalarAsync());
@@ -211,9 +213,9 @@ CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
         await InitializeAsync();
         var result = new List<PadList>();
         await using var c = Open(); await using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT Id,Title,Description,CategoryId,IsPinned,IsArchived,CreatedAt,ModifiedAt,IsHidden FROM Lists" + (includeArchived ? "" : " WHERE IsArchived=0");
+        cmd.CommandText = "SELECT Id,Title,Description,CategoryId,IsPinned,IsArchived,CreatedAt,ModifiedAt,IsHidden,IsInbox FROM Lists" + (includeArchived ? "" : " WHERE IsArchived=0");
         await using var r = await cmd.ExecuteReaderAsync();
-        while (await r.ReadAsync()) result.Add(new PadList { Id = r.GetInt32(0), Title = r.GetString(1), Description = r.IsDBNull(2) ? null : r.GetString(2), CategoryId = r.IsDBNull(3) ? null : r.GetInt32(3), IsPinned = r.GetInt32(4) == 1, IsArchived = r.GetInt32(5) == 1, CreatedAt = P(r.GetString(6)), ModifiedAt = P(r.GetString(7)), IsHidden = r.GetInt32(8) == 1 });
+        while (await r.ReadAsync()) result.Add(new PadList { Id = r.GetInt32(0), Title = r.GetString(1), Description = r.IsDBNull(2) ? null : r.GetString(2), CategoryId = r.IsDBNull(3) ? null : r.GetInt32(3), IsPinned = r.GetInt32(4) == 1, IsArchived = r.GetInt32(5) == 1, CreatedAt = P(r.GetString(6)), ModifiedAt = P(r.GetString(7)), IsHidden = r.GetInt32(8) == 1, IsInbox = r.GetInt32(9) == 1 });
         foreach (var l in result) l.Items = (await GetItemsAsync(l.Id)).ToList();
         await AttachTagsAsync(result);
         return ListQuery.Sort(result).ToList();
@@ -264,7 +266,7 @@ CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
     public async Task<PadList> SaveListAsync(PadList list)
     {
         list.Title = ListQuery.NormalizeTitle(list.Title);
-        list.ModifiedAt = DateTime.UtcNow;
+        list.ModifiedAt = _clock.GetUtcNow().UtcDateTime;
         list.Tags = TagSet.Normalize(list.Tags);
         await WriteAtomicallyAsync(async (c, tx, ct) =>
         {
@@ -274,9 +276,9 @@ CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
             }
             else
             {
-                await using var cmd = Cmd(c, tx, "UPDATE Lists SET Title=$t,Description=$d,CategoryId=$cat,IsPinned=$p,IsArchived=$a,IsHidden=$h,ModifiedAt=$m WHERE Id=$id;");
+                await using var cmd = Cmd(c, tx, "UPDATE Lists SET Title=$t,Description=$d,CategoryId=$cat,IsPinned=$p,IsArchived=$a,IsHidden=$h,IsInbox=$ib,ModifiedAt=$m WHERE Id=$id;");
                 cmd.Parameters.AddWithValue("$id", list.Id);
-                cmd.Parameters.AddWithValue("$t", list.Title); cmd.Parameters.AddWithValue("$d", (object?)list.Description ?? DBNull.Value); cmd.Parameters.AddWithValue("$cat", (object?)list.CategoryId ?? DBNull.Value); cmd.Parameters.AddWithValue("$p", list.IsPinned ? 1 : 0); cmd.Parameters.AddWithValue("$a", list.IsArchived ? 1 : 0); cmd.Parameters.AddWithValue("$h", list.IsHidden ? 1 : 0); cmd.Parameters.AddWithValue("$m", F(list.ModifiedAt));
+                cmd.Parameters.AddWithValue("$t", list.Title); cmd.Parameters.AddWithValue("$d", (object?)list.Description ?? DBNull.Value); cmd.Parameters.AddWithValue("$cat", (object?)list.CategoryId ?? DBNull.Value); cmd.Parameters.AddWithValue("$p", list.IsPinned ? 1 : 0); cmd.Parameters.AddWithValue("$a", list.IsArchived ? 1 : 0); cmd.Parameters.AddWithValue("$h", list.IsHidden ? 1 : 0); cmd.Parameters.AddWithValue("$ib", list.IsInbox ? 1 : 0); cmd.Parameters.AddWithValue("$m", F(list.ModifiedAt));
                 await cmd.ExecuteNonQueryAsync();
             }
             await ReplaceTagsAsync(c, tx, "ListTags", "ListId", list.Id, list.Tags);
@@ -299,7 +301,7 @@ CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
         if (string.IsNullOrWhiteSpace(item.Text)) throw new ArgumentException("Item text must not be empty.");
         item.Text = item.Text.Trim();
         item.Tags = TagSet.Normalize(item.Tags);
-        var now = DateTime.UtcNow;
+        var now = _clock.GetUtcNow().UtcDateTime;
         await WriteAtomicallyAsync(async (c, tx, ct) =>
         {
             if (item.Id == 0)
@@ -333,7 +335,7 @@ CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
             if (v != null && v != DBNull.Value) listId = Convert.ToInt32(v);
         }
         if (listId == null) return;
-        var now = DateTime.UtcNow;
+        var now = _clock.GetUtcNow().UtcDateTime;
         var owner = listId.Value;
         await WriteAtomicallyAsync(async (c, tx, ct) =>
         {
@@ -346,7 +348,7 @@ CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
 
     public async Task ReorderItemsAsync(int listId, IReadOnlyList<int> orderedItemIds)
     {
-        var now = DateTime.UtcNow;
+        var now = _clock.GetUtcNow().UtcDateTime;
         await WriteAtomicallyAsync(async (c, tx, ct) =>
         {
             for (int i = 0; i < orderedItemIds.Count; i++)
@@ -418,9 +420,14 @@ CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
     {
         await WriteAtomicallyAsync(async (c, tx, token) =>
         {
-            await using (var wipe = Cmd(c, tx, "DELETE FROM ItemTags; DELETE FROM ListTags; DELETE FROM ListItems; DELETE FROM Templates; DELETE FROM Lists; DELETE FROM Categories;"))
+            await using (var wipe = Cmd(c, tx, "DELETE FROM ItemTags; DELETE FROM ListTags; DELETE FROM ListItems; DELETE FROM Templates; DELETE FROM SavedViews; DELETE FROM Lists; DELETE FROM Categories;"))
                 await wipe.ExecuteNonQueryAsync();
 
+            // Defensive: a hand-made snapshot must not create two
+            // Inboxes (the unique index would rightly reject it).
+            var inboxSeen = false;
+            foreach (var list in snapshot.Lists)
+                if (list.IsInbox) { if (inboxSeen) list.IsInbox = false; inboxSeen = true; }
             var categoryIds = new Dictionary<int, int>();
             foreach (var cat in snapshot.Categories)
             {
@@ -439,6 +446,7 @@ CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
                     IsPinned = list.IsPinned,
                     IsArchived = list.IsArchived,
                     IsHidden = list.IsHidden,
+                    IsInbox = list.IsInbox,
                     CreatedAt = list.CreatedAt,
                     ModifiedAt = list.ModifiedAt,
                 };
@@ -460,8 +468,104 @@ CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
                 cmd.Parameters.AddWithValue("$p", payload);
                 await cmd.ExecuteNonQueryAsync();
             }
+            foreach (var v in snapshot.SavedViews)
+            {
+                var payload = JsonSerializer.Serialize(v, TemplateJson);
+                await using var cmd = Cmd(c, tx, "INSERT INTO SavedViews(Name,IsPinned,Payload) VALUES($n,$p,$pl);");
+                cmd.Parameters.AddWithValue("$n", v.Name);
+                cmd.Parameters.AddWithValue("$p", v.IsPinned ? 1 : 0);
+                cmd.Parameters.AddWithValue("$pl", payload);
+                await cmd.ExecuteNonQueryAsync();
+            }
         }, ct);
     }
+
+    // ---- Inbox, paste, saved views (schema v4) ------------------------------
+
+    /// <summary>Returns the one Inbox list, creating it lazily inside the
+    /// same transaction when this is an explicit capture. Identity is the
+    /// IsInbox flag; a user list titled "Inbox" is never commandeered.
+    /// The unique partial index makes a second Inbox impossible; a
+    /// constraint race falls back to reading the winner.</summary>
+    public async Task<PadList> GetOrCreateInboxAsync()
+    {
+        await InitializeAsync();
+        var existing = (await GetListsAsync(true)).FirstOrDefault(l => l.IsInbox);
+        if (existing != null) return existing;
+        try
+        {
+            var inbox = new PadList { Title = "Inbox", IsInbox = true };
+            await SaveListAsync(inbox);
+            return (await GetListWithItemsAsync(inbox.Id)) ?? inbox;
+        }
+        catch (SqliteException)
+        {
+            var winner = (await GetListsAsync(true)).FirstOrDefault(l => l.IsInbox);
+            if (winner != null) return winner;
+            throw;
+        }
+    }
+
+    /// <summary>Appends parsed paste rows to a list in ONE transaction
+    /// (the prompt's starter pattern): order and check state preserved,
+    /// the parent ModifiedAt touched with the injected clock, and a
+    /// failure anywhere inserts nothing.</summary>
+    public async Task<int> AppendItemsAsync(int listId, IReadOnlyList<PastedRow> rows, CancellationToken ct = default)
+    {
+        if (rows.Count == 0) return 0;
+        var now = _clock.GetUtcNow().UtcDateTime;
+        return await WriteAtomicallyAsync(async (c, tx, token) =>
+        {
+            await using var allocate = Cmd(c, tx, "SELECT COALESCE(MAX(SortOrder), -1) + 1 FROM ListItems WHERE ListId = $list;");
+            allocate.Parameters.AddWithValue("$list", listId);
+            var next = Convert.ToInt64(await allocate.ExecuteScalarAsync(token));
+            await using var insert = Cmd(c, tx, "INSERT INTO ListItems(ListId, Text, IsChecked, SortOrder) VALUES ($list, $text, $checked, $sort);");
+            insert.Parameters.AddWithValue("$list", listId);
+            var text = insert.Parameters.Add("$text", SqliteType.Text);
+            var check = insert.Parameters.Add("$checked", SqliteType.Integer);
+            var sort = insert.Parameters.Add("$sort", SqliteType.Integer);
+            foreach (var row in rows)
+            {
+                text.Value = row.Text;
+                check.Value = row.IsChecked ? 1 : 0;
+                sort.Value = next++;
+                await insert.ExecuteNonQueryAsync(token);
+            }
+            await TouchListAsync(c, tx, listId, now);
+            return rows.Count;
+        }, ct);
+    }
+
+    public async Task<IReadOnlyList<SavedView>> GetSavedViewsAsync()
+    {
+        await InitializeAsync(); var result = new List<SavedView>();
+        await using var c = Open(); await using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT Id, Payload FROM SavedViews ORDER BY IsPinned DESC, Name";
+        await using var r = await cmd.ExecuteReaderAsync();
+        while (await r.ReadAsync())
+        {
+            var v = JsonSerializer.Deserialize<SavedView>(r.GetString(1), TemplateJson) ?? new SavedView();
+            v.Id = r.GetInt32(0);
+            result.Add(v);
+        }
+        return result;
+    }
+
+    public async Task<SavedView> SaveSavedViewAsync(SavedView view)
+    {
+        await InitializeAsync();
+        if (string.IsNullOrWhiteSpace(view.Name)) throw new ArgumentException("View name must not be empty.");
+        view.Name = view.Name.Trim();
+        var payload = JsonSerializer.Serialize(view, TemplateJson);
+        await using var c = Open(); await using var cmd = c.CreateCommand();
+        if (view.Id == 0) { cmd.CommandText = "INSERT INTO SavedViews(Name,IsPinned,Payload) VALUES($n,$p,$pl); SELECT last_insert_rowid();"; }
+        else { cmd.CommandText = "UPDATE SavedViews SET Name=$n,IsPinned=$p,Payload=$pl WHERE Id=$id; SELECT $id;"; cmd.Parameters.AddWithValue("$id", view.Id); }
+        cmd.Parameters.AddWithValue("$n", view.Name); cmd.Parameters.AddWithValue("$p", view.IsPinned ? 1 : 0); cmd.Parameters.AddWithValue("$pl", payload);
+        view.Id = Convert.ToInt32(await cmd.ExecuteScalarAsync());
+        return view;
+    }
+
+    public async Task DeleteSavedViewAsync(int id) { await InitializeAsync(); await using var c = Open(); await using var cmd = c.CreateCommand(); cmd.CommandText = "DELETE FROM SavedViews WHERE Id=$id"; cmd.Parameters.AddWithValue("$id", id); await cmd.ExecuteNonQueryAsync(); }
 
     // ---- Raw database export / import --------------------------------------
     // Export is a consistent snapshot (VACUUM INTO a sibling temp file,

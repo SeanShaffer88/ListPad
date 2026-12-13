@@ -21,6 +21,11 @@ public partial class ListItemViewModel : ObservableObject
     /// <summary>Raised after the item's tags change, so the owning list can
     /// persist them. Set by <see cref="ListViewModel"/>.</summary>
     public Action<ListItemViewModel>? TagsChanged { get; set; }
+    /// <summary>Raised after check state, due date, or priority changes,
+    /// so the owning list can persist the edit at once. Text is NOT in
+    /// this set: text saves on commit (focus leave / Enter), grouped as
+    /// one edit. Set by <see cref="ListViewModel"/>.</summary>
+    public Action<ListItemViewModel>? ItemEdited { get; set; }
     public ListItemViewModel(ListItem m){ Model=m; _text=m.Text; _isChecked=m.IsChecked; _dueDate=m.DueDate; _priority=m.Priority; _tagsText=TagSet.Format(m.Tags); }
     public int Id => Model.Id;
     [ObservableProperty] private string _text;
@@ -31,9 +36,9 @@ public partial class ListItemViewModel : ObservableObject
     /// straight back into the model.</summary>
     [ObservableProperty] private string _tagsText;
     partial void OnTextChanged(string value){ Model.Text=value; }
-    partial void OnIsCheckedChanged(bool value){ Model.IsChecked=value; }
-    partial void OnDueDateChanged(DateTime? value){ Model.DueDate=value; }
-    partial void OnPriorityChanged(Priority value){ Model.Priority=value; }
+    partial void OnIsCheckedChanged(bool value){ Model.IsChecked=value; ItemEdited?.Invoke(this); }
+    partial void OnDueDateChanged(DateTime? value){ Model.DueDate=value; ItemEdited?.Invoke(this); }
+    partial void OnPriorityChanged(Priority value){ Model.Priority=value; ItemEdited?.Invoke(this); }
     partial void OnTagsTextChanged(string value){ Model.Tags=TagSet.Parse(value); TagsChanged?.Invoke(this); }
 }
 public partial class ListViewModel : ObservableObject
@@ -44,8 +49,37 @@ public partial class ListViewModel : ObservableObject
     /// <summary>True when the checklist has no rows yet (the editor's
     /// inline empty state binds to this).</summary>
     public bool HasNoItems => Items.Count == 0;
-    private ListItemViewModel Wrap(ListItem i){ var vm=new ListItemViewModel(i); vm.TagsChanged=OnItemTagsChanged; return vm; }
+    /// <summary>Status sink for save failures, set by the main view
+    /// model. A failed save is shown in the UI, never only logged.</summary>
+    public Action<string>? Notify { get; set; }
+    private ListItemViewModel Wrap(ListItem i){ var vm=new ListItemViewModel(i); vm.TagsChanged=OnItemTagsChanged; vm.ItemEdited=OnItemEdited; return vm; }
     private async void OnItemTagsChanged(ListItemViewModel item){ if(_data!=null && item.Id!=0) await _data.SaveItemAsync(item.Model); }
+    private bool _restoringItem;
+    private async void OnItemEdited(ListItemViewModel item)
+    {
+        if(_data==null || item.Id==0 || _restoringItem) return;
+        try { await _data.SaveItemAsync(item.Model); }
+        catch(Exception ex)
+        {
+            // The view must not show a success that never committed:
+            // restore the row from the database and say what happened.
+            try
+            {
+                var fresh=(await _data.GetItemsAsync(Model.Id)).FirstOrDefault(x=>x.Id==item.Id);
+                if(fresh!=null){ _restoringItem=true; item.Model.IsChecked=fresh.IsChecked; item.Model.DueDate=fresh.DueDate; item.Model.Priority=fresh.Priority; item.IsChecked=fresh.IsChecked; item.DueDate=fresh.DueDate; item.Priority=fresh.Priority; _restoringItem=false; }
+            }
+            catch { }
+            Notify?.Invoke("Could not save that change: " + ex.Message);
+        }
+    }
+    /// <summary>Commits an item's text edit (focus leave / Enter in the
+    /// shell). One call is one edit, however many keystrokes it held.</summary>
+    public async Task CommitItemTextAsync(ListItemViewModel? item)
+    {
+        if(_data==null || item==null || item.Id==0) return;
+        try { await _data.SaveItemAsync(item.Model); }
+        catch(Exception ex) { Notify?.Invoke("Could not save that edit: " + ex.Message); }
+    }
     public int Id => Model.Id;
     [ObservableProperty] private string _title;
     [ObservableProperty] private bool _isPinned;
@@ -88,10 +122,34 @@ public partial class ListViewModel : ObservableObject
     [RelayCommand] public async Task MoveItemDownAsync(ListItemViewModel? item){ if(item==null) return; var idx=Items.IndexOf(item); if(idx<0||idx>=Items.Count-1) return; Items.Move(idx,idx+1); await PersistOrderAsync(); }
     public async Task PersistOrderAsync(){ for(int i=0;i<Items.Count;i++) Items[i].Model.SortOrder=i; if(_data!=null && Model.Id!=0) await _data.ReorderItemsAsync(Model.Id, Items.Select(x=>x.Id).ToList()); }
 }
+/// <summary>One search result row. A title hit is a list row; an item
+/// hit is an item row that opens the exact item, not just its list.</summary>
+public sealed class SearchRowViewModel
+{
+    public required int ListId { get; init; }
+    public int? ItemId { get; init; }
+    public required string ListTitle { get; init; }
+    public required string Snippet { get; init; }
+    public bool IsItemRow => ItemId != null;
+}
+
 public partial class MainViewModel : ObservableObject
 {
     private readonly IDataService _data;
-    public MainViewModel(IDataService data){ _data=data; FilteredLists.CollectionChanged += (_, _) => { OnPropertyChanged(nameof(HasLists)); OnPropertyChanged(nameof(IsFilteredEmpty)); }; Lists.CollectionChanged += (_, _) => OnPropertyChanged(nameof(IsCollectionEmpty)); }
+    private readonly TimeProvider _clock;
+    private readonly TimeZoneInfo _zone;
+    public MainViewModel(IDataService data, TimeProvider? clock = null, TimeZoneInfo? zone = null){ _data=data; _clock=clock ?? TimeProvider.System; _zone=zone ?? TimeZoneInfo.Local; FilteredLists.CollectionChanged += (_, _) => { OnPropertyChanged(nameof(HasLists)); OnPropertyChanged(nameof(IsFilteredEmpty)); }; Lists.CollectionChanged += (_, _) => OnPropertyChanged(nameof(IsCollectionEmpty)); }
+    public ObservableCollection<SearchRowViewModel> SearchRows { get; } = new();
+    public ObservableCollection<DueRow> DueRows { get; } = new();
+    public ObservableCollection<SavedView> SavedViews { get; } = new();
+    /// <summary>True while the Due view owns the shelf.</summary>
+    [ObservableProperty] private bool _isDueView;
+    /// <summary>User-facing status line (save failures, view problems,
+    /// paste results). Errors live here in the UI, never only in a log.</summary>
+    [ObservableProperty] private string? _statusMessage;
+    /// <summary>Raised when a search row or due row asks the shell to
+    /// scroll to and focus one item (null item = the list itself).</summary>
+    public event Action<ListViewModel, int?>? ItemFocusRequested;
     /// <summary>Desk layout state (rail/shelf/editor, compact mode).</summary>
     public DeskLayoutState Layout { get; } = new();
     /// <summary>No lists exist at all. The empty-collection state offers
@@ -141,13 +199,17 @@ public partial class MainViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(CreateFromSelectedTemplateCommand))]
     [NotifyCanExecuteChangedFor(nameof(DeleteSelectedTemplateCommand))]
     private ListTemplate? _selectedTemplate;
-    partial void OnSearchTextChanged(string value)=>ApplyFilter();
-    partial void OnCurrentFilterChanged(SmartFilter value)=>ApplyFilter();
+    public bool IsSearching => !string.IsNullOrWhiteSpace(SearchText);
+    partial void OnSearchTextChanged(string value){ OnPropertyChanged(nameof(IsSearching)); ApplyFilter(); }
+    partial void OnCurrentFilterChanged(SmartFilter value){ IsDueView=false; ApplyFilter(); }
     partial void OnSelectedCategoryChanged(CategoryViewModel? value)=>ApplyFilter();
     partial void OnSelectedTagChanged(string? value)=>ApplyFilter();
     partial void OnIncludeArchivedChanged(bool value)=>ApplyFilter();
     partial void OnShowHiddenChanged(bool value)=>ApplyFilter();
-    public async Task LoadAsync(){ Lists.Clear(); Categories.Clear(); Templates.Clear(); foreach(var c in await _data.GetCategoriesAsync()){ var vm=new CategoryViewModel(c); vm.Sync(); Categories.Add(vm);} foreach(var l in await _data.GetListsAsync(true)){ var vm=new ListViewModel(l,_data); var cat=Categories.FirstOrDefault(c=>c.Id==l.CategoryId); vm.CategoryColor=cat?.ColorHex; vm.CategoryName=cat?.Name; Lists.Add(vm); } foreach(var t in await _data.GetTemplatesAsync()) Templates.Add(t); RefreshTags(); ApplyFilter(); }
+    public async Task LoadAsync(){ Lists.Clear(); Categories.Clear(); Templates.Clear(); foreach(var c in await _data.GetCategoriesAsync()){ var vm=new CategoryViewModel(c); vm.Sync(); Categories.Add(vm);} foreach(var l in await _data.GetListsAsync(true)) Lists.Add(WrapVm(l)); foreach(var t in await _data.GetTemplatesAsync()) Templates.Add(t); SavedViews.Clear(); foreach(var v in await _data.GetSavedViewsAsync()) SavedViews.Add(v); RefreshTags(); ApplyFilter(); }
+    /// <summary>Creates a list view model wired for category display and
+    /// for save-failure reporting into the status line.</summary>
+    public ListViewModel WrapVm(PadList model){ var vm=new ListViewModel(model,_data); var cat=Categories.FirstOrDefault(c=>c.Id==model.CategoryId); vm.CategoryColor=cat?.ColorHex; vm.CategoryName=cat?.Name; vm.Notify=msg=>StatusMessage=msg; return vm; }
     public void RefreshTags()
     {
         var tags = Lists.SelectMany(l => l.Model.Tags.Concat(l.Model.Items.SelectMany(i => i.Tags)))
@@ -168,11 +230,99 @@ public partial class MainViewModel : ObservableObject
             Tag: SelectedTag,
             IncludeArchived: IncludeArchived || searching,
             IncludeHidden: ShowHidden,
-            Query: searching ? SearchText : null)).ToList();
+            Query: searching ? SearchText : null,
+            LocalToday: DeskRules.LocalToday(_clock, _zone),
+            Zone: _zone)).ToList();
         var ids = filtered.Select(x=>x.Id).ToHashSet();
         foreach(var vm in ListQuery.Sort(Lists.Where(x=>ids.Contains(x.Id)).Select(x=>x.Model)).Select(m=>Lists.First(x=>x.Model==m))) FilteredLists.Add(vm);
+        BuildSearchRows();
+        RefreshDueRows();
     }
-    [RelayCommand] public async Task NewListAsync(){ var list=new PadList{Title="Untitled List",CategoryId=SelectedCategory?.Id}; await _data.SaveListAsync(list); var vm=new ListViewModel(list,_data); Lists.Insert(0,vm); ApplyFilter(); SelectedList=vm; }
+    private int _searchVersion;
+    /// <summary>Search returns rows, not just filtered cards: one row
+    /// per matching list title and one per matching item, so Enter can
+    /// open the exact item. A version counter drops stale passes.</summary>
+    private void BuildSearchRows()
+    {
+        var version = ++_searchVersion;
+        SearchRows.Clear();
+        if (string.IsNullOrWhiteSpace(SearchText)) return;
+        var q = SearchText.Trim();
+        foreach (var vm in Lists)
+        {
+            var list = vm.Model;
+            if (list.IsHidden && !ShowHidden) continue;
+            if (list.Title.Contains(q, StringComparison.OrdinalIgnoreCase))
+                SearchRows.Add(new SearchRowViewModel { ListId = list.Id, ListTitle = list.Title, Snippet = "List" });
+            foreach (var item in list.Items)
+                if (item.Text.Contains(q, StringComparison.OrdinalIgnoreCase))
+                    SearchRows.Add(new SearchRowViewModel { ListId = list.Id, ItemId = item.Id, ListTitle = list.Title, Snippet = item.Text });
+        }
+        if (version != _searchVersion) SearchRows.Clear();
+    }
+    /// <summary>Opens a search or due row: selects the list and asks
+    /// the shell to focus the exact item. A deleted item falls back to
+    /// the list with a status note — never a silent no-op.</summary>
+    public void OpenRow(int listId, int? itemId)
+    {
+        var vm = Lists.FirstOrDefault(l => l.Id == listId);
+        if (vm == null) { StatusMessage = "That list is gone."; return; }
+        if (itemId is int id && vm.Items.All(i => i.Id != id)) { StatusMessage = "That item was deleted. The list is open instead."; itemId = null; }
+        IsDueView = false;
+        SelectedList = vm;
+        ItemFocusRequested?.Invoke(vm, itemId);
+    }
+    public void RefreshDueRows(){ DueRows.Clear(); foreach (var row in DueQuery.Build(Lists.Select(x=>x.Model), DeskRules.LocalToday(_clock, _zone), ShowHidden)) DueRows.Add(row); }
+    /// <summary>Recomputes the time-based views (Edited today, Due).
+    /// The shell calls this at local midnight and on resume.</summary>
+    public void RefreshTimeViews() => ApplyFilter();
+    /// <summary>Shows the Due view in the shelf.</summary>
+    [RelayCommand] public void ShowDue(){ IsDueView = true; }
+    // ---- Saved views ----
+    public async Task<SavedView> SaveCurrentViewAsync(string name)
+    {
+        var view = new SavedView { Name = name, Query = string.IsNullOrWhiteSpace(SearchText) ? null : SearchText.Trim(), CategoryId = SelectedCategory?.Id, Tag = SelectedTag, Filter = CurrentFilter.ToString(), IncludeArchived = IncludeArchived, IsDueView = IsDueView };
+        await _data.SaveSavedViewAsync(view);
+        SavedViews.Add(view);
+        return view;
+    }
+    /// <summary>Applies a saved view. A view whose category is gone is
+    /// NOT widened silently: nothing changes and the user is told.</summary>
+    public void ApplySavedView(SavedView view)
+    {
+        if (view.CategoryId is int catId && Categories.All(c => c.Model.Id != catId)) { StatusMessage = $"The category in view '{view.Name}' no longer exists. The view was not applied."; return; }
+        SearchText = view.Query ?? string.Empty;
+        SelectedCategory = view.CategoryId is int id ? Categories.FirstOrDefault(c => c.Model.Id == id) : null;
+        SelectedTag = view.Tag;
+        IncludeArchived = view.IncludeArchived;
+        CurrentFilter = !view.IsDueView && Enum.TryParse<SmartFilter>(view.Filter, out var f) ? f : SmartFilter.All;
+        IsDueView = view.IsDueView;
+        ApplyFilter();
+    }
+    public async Task TogglePinSavedViewAsync(SavedView view){ view.IsPinned = !view.IsPinned; await _data.SaveSavedViewAsync(view); var ordered = SavedViews.OrderByDescending(v => v.IsPinned).ThenBy(v => v.Name).ToList(); SavedViews.Clear(); foreach (var v in ordered) SavedViews.Add(v); }
+    public async Task RenameSavedViewAsync(SavedView view, string name){ view.Name = name; await _data.SaveSavedViewAsync(view); }
+    public async Task DeleteSavedViewAsync(SavedView view){ await _data.DeleteSavedViewAsync(view.Id); SavedViews.Remove(view); }
+    // ---- Paste ----
+    /// <summary>Pastes a checklist from text the user supplied. With no
+    /// target, rows go to the Inbox (created lazily, here, on this
+    /// explicit capture only). The append is one transaction; a parse
+    /// or write failure adds nothing and says so.</summary>
+    public async Task<int> PasteChecklistAsync(string text, int? targetListId = null)
+    {
+        IReadOnlyList<PastedRow> rows;
+        try { rows = DeskRules.ParsePaste(text); }
+        catch (InvalidDataException ex) { StatusMessage = ex.Message; return 0; }
+        if (rows.Count == 0) { StatusMessage = "Nothing to paste: the text has no checklist lines."; return 0; }
+        var targetId = targetListId ?? (await _data.GetOrCreateInboxAsync()).Id;
+        try { await _data.AppendItemsAsync(targetId, rows); }
+        catch (Exception ex) { StatusMessage = "Paste failed, nothing was added: " + ex.Message; return 0; }
+        await LoadAsync();
+        var target = Lists.FirstOrDefault(l => l.Id == targetId);
+        if (target != null) SelectedList = target;
+        StatusMessage = $"Added {rows.Count} item{(rows.Count == 1 ? "" : "s")} to {target?.Title ?? "the list"}.";
+        return rows.Count;
+    }
+    [RelayCommand] public async Task NewListAsync(){ var list=new PadList{Title="Untitled List",CategoryId=SelectedCategory?.Id}; await _data.SaveListAsync(list); var vm=WrapVm(list); Lists.Insert(0,vm); ApplyFilter(); SelectedList=vm; }
     [RelayCommand(CanExecute = nameof(CanDeleteSelected))] public async Task DeleteSelectedAsync(){ if(SelectedList==null) return; await _data.DeleteListAsync(SelectedList.Id); Lists.Remove(SelectedList); SelectedList=null; RefreshTags(); ApplyFilter(); }
     [RelayCommand] public async Task ArchiveSelectedAsync(){ if(SelectedList==null) return; await _data.ArchiveListAsync(SelectedList.Id,true); SelectedList.IsArchived=true; ApplyFilter(); }
     [RelayCommand] public async Task HideSelectedAsync(){ if(SelectedList==null) return; var target=!SelectedList.IsHidden; await _data.HideListAsync(SelectedList.Id,target); SelectedList.IsHidden=target; ApplyFilter(); }
@@ -192,7 +342,7 @@ public partial class MainViewModel : ObservableObject
         var order = 0;
         foreach (var (text, done) in new[] { ("passport", true), ("charge phone", false), ("book the train", false) })
             await _data.SaveItemAsync(new ListItem { ListId = list.Id, Text = text, IsChecked = done, SortOrder = order++ });
-        var vm = new ListViewModel(await _data.GetListWithItemsAsync(list.Id) ?? list, _data);
+        var vm = WrapVm(await _data.GetListWithItemsAsync(list.Id) ?? list);
         Lists.Insert(0, vm); RefreshTags(); ApplyFilter(); SelectedList = vm;
     }
     [RelayCommand] public void SetFilter(string? name){ if(Enum.TryParse<SmartFilter>(name,true,out var f)) CurrentFilter=f; }
@@ -207,6 +357,6 @@ public partial class MainViewModel : ObservableObject
     public bool CanCreateFromTemplate => SelectedTemplate != null;
     public bool CanDeleteTemplate => SelectedTemplate != null;
     [RelayCommand] public async Task SaveSelectedAsTemplateAsync(string? name){ if(SelectedList==null) return; var t=await new TemplateService(_data).SaveAsTemplateAsync(SelectedList.Model, name ?? SelectedList.Title); Templates.Add(t); }
-    [RelayCommand(CanExecute = nameof(CanCreateFromTemplate))] public async Task CreateFromSelectedTemplateAsync(){ if(SelectedTemplate==null) return; var list=await new TemplateService(_data).CreateFromTemplateAsync(SelectedTemplate); var vm=new ListViewModel(list,_data); var cat=Categories.FirstOrDefault(c=>c.Id==list.CategoryId); vm.CategoryColor=cat?.ColorHex; vm.CategoryName=cat?.Name; Lists.Insert(0,vm); RefreshTags(); ApplyFilter(); SelectedList=vm; }
+    [RelayCommand(CanExecute = nameof(CanCreateFromTemplate))] public async Task CreateFromSelectedTemplateAsync(){ if(SelectedTemplate==null) return; var list=await new TemplateService(_data).CreateFromTemplateAsync(SelectedTemplate); var vm=WrapVm(list); Lists.Insert(0,vm); RefreshTags(); ApplyFilter(); SelectedList=vm; }
     [RelayCommand(CanExecute = nameof(CanDeleteTemplate))] public async Task DeleteSelectedTemplateAsync(){ if(SelectedTemplate==null) return; await _data.DeleteTemplateAsync(SelectedTemplate.Id); Templates.Remove(SelectedTemplate); SelectedTemplate=null; }
 }
