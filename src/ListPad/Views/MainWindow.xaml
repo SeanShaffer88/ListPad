@@ -1,4 +1,4 @@
-<Window x:Class="ListPad.Views.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="clr-namespace:ListPad.Core.ViewModels;assembly=ListPad.Core" xmlns:conv="clr-namespace:ListPad.Converters" Title="ListPad" Width="1200" Height="760" MinWidth="960" MinHeight="560" Background="{DynamicResource WindowBackgroundBrush}">
+<Window x:Class="ListPad.Views.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="clr-namespace:ListPad.Core.ViewModels;assembly=ListPad.Core" xmlns:conv="clr-namespace:ListPad.Converters" Title="ListPad" Icon="/Assets/app.ico" Width="1200" Height="760" MinWidth="960" MinHeight="560" Background="{DynamicResource WindowBackgroundBrush}">
  <Window.Resources>
   <conv:HexToBrushConverter x:Key="HexToBrush"/>
   <conv:InverseBoolToVisibilityConverter x:Key="InverseBoolToVisibility"/>
