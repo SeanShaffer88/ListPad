@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-13
+
+- Fix the New Category dialog. It now shows its Create and Cancel buttons at any screen scale. Create stays off while the name is empty. Enter confirms. Esc cancels.
+- Fix all dialogs. Each dialog now fits its content. The action buttons sit at the bottom and stay fully visible. No dialog needs a scroll to reach its buttons.
+- Fix drop-down lists. The theme box in Settings and the priority box now paint from the theme in all states. Text stays readable in the closed box, in the open list, and on the selected row. The fix covers all three themes.
+- Fix the Settings folder field. The folder box and the Browse button now work only while the daily backup is on. Both read as clearly off while it is off.
+- Fix the template buttons. New List from Template and Delete Template now stay off while no template is selected.
+
 ## [0.2.0] - 2026-12-13
 
 - Add a migration framework. The database now moves through ordered steps. Each step runs in one transaction. A failed step leaves the database at the last good version. The app writes a safety copy before it migrates an old database.
