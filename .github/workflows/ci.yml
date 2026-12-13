@@ -6,6 +6,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
-        with: { dotnet-version: '9.0.x' }
+        with: { dotnet-version: '10.0.x' }
       - run: dotnet build ListPad.sln -c Release
       - run: dotnet test tests/ListPad.Tests/ListPad.Tests.csproj -c Release
