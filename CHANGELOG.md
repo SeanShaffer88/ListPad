@@ -11,6 +11,7 @@
 - Check a database file before import. A foreign or newer file is refused before your data changes.
 - Write backups safely. A new backup is checked on disk before it counts, and it never deletes an old backup to take its place.
 - Fix the Delete key. It now deletes a list only when focus is on the list cards. It never deletes while you type in a box or use a drop-down.
+- Setup is now built with CrimsonInstall 0.17.0.
 
 ## [0.2.1] - 2026-12-13
 
