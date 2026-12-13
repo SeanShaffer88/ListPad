@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.3.0] - 2026-12-13
 
 - Add Start new run. It makes a fresh copy of a checklist with every item unchecked. Due dates are left out unless you choose to keep them.
 - Add Undo for deletes and pastes. After you delete a list or an item, or paste items, select Undo or press Ctrl+Z. Undo holds the last 10 actions. In a text field, Ctrl+Z still undoes text, as normal. If the data changed since the action, Undo says so and changes nothing.

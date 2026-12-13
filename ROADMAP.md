@@ -4,13 +4,11 @@
 
 Version 0.2.0 adds tags, templates, per-list export and import, automatic daily backup, backup checksums, a formal migration framework, light and high-contrast themes, and a full keyboard flow. It is available as a Windows installer and a PortableApps package.
 
-## In progress (unmerged)
-
-The desk redesign (draft PRs only, nothing shipped): Phase 0 data safety and the .NET 10 move are built and gated on their branch. Later phases add the desk layout, Inbox and Due views, linked checklists, and runs/Undo/safe restore. Each phase lands as its own draft PR for review.
+Version 0.3.0 adds the desk layout, quick capture with an Inbox, a Due view, saved views, linked checklists, new runs, Undo, and safe restore. It runs on .NET 10 LTS. Every save is atomic. It is available as a Windows installer and a PortableApps package.
 
 ## Next
 
-- Desk redesign Phases 0–4 are complete in stacked draft PRs (data safety; the desk; capture/Due/views; linked checklists; new runs, Undo, safe restore). Nothing is merged. Open gates before any ship decision: the Windows field checks listed in QUALITY.md (rendered desk, screen reader, network-denied run, startup/idle measurements) are Unverified. Windows CI builds the net10.0 solution and runs the full test suite green on all five draft PRs.
+- The Windows field checks listed in QUALITY.md (rendered desk, screen reader, network-denied run, startup/idle measurements) are Unverified. Windows CI builds the net10.0 solution and runs the full test suite green.
  checks
 
 - Try the new themes, the Settings dialog, and the tag filter in the Windows app. Check keyboard access and larger text.
