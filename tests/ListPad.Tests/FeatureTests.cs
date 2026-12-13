@@ -336,6 +336,27 @@ public class TemplateTests : IDisposable
         Assert.Equal(Priority.High, item.Priority);
         Assert.Contains("routine", created.Tags);
     }
+
+    [Fact]
+    public async Task TemplateCommandsNeedASelectedTemplate()
+    {
+        // v0.2.1 regression: the sidebar template buttons rendered live with
+        // no template in existence. The commands now carry CanExecute guards
+        // driven by the selection, like the v0.1.4 detail-pane guards.
+        var vm = new MainViewModel(_t.Svc);
+        await vm.LoadAsync();
+        Assert.False(vm.CreateFromSelectedTemplateCommand.CanExecute(null));
+        Assert.False(vm.DeleteSelectedTemplateCommand.CanExecute(null));
+        var l = await _t.Svc.SaveListAsync(new PadList { Title = "Weekly" });
+        var saved = await new TemplateService(_t.Svc).SaveAsTemplateAsync(l, "Weekly Template");
+        vm.Templates.Add(saved);
+        vm.SelectedTemplate = saved;
+        Assert.True(vm.CreateFromSelectedTemplateCommand.CanExecute(null));
+        Assert.True(vm.DeleteSelectedTemplateCommand.CanExecute(null));
+        vm.SelectedTemplate = null;
+        Assert.False(vm.CreateFromSelectedTemplateCommand.CanExecute(null));
+        Assert.False(vm.DeleteSelectedTemplateCommand.CanExecute(null));
+    }
 }
 
 public class AutoBackupTests : IDisposable
@@ -565,5 +586,71 @@ public class XamlIntegrityTests
         if (root == null) return;
         foreach (var file in Directory.GetFiles(Path.Combine(root, "src", "ListPad"), "*.xaml", SearchOption.AllDirectories))
             System.Xml.Linq.XDocument.Load(file); // throws on malformed XML
+    }
+
+    [Fact]
+    public void DialogsSizeToContentWithPinnedButtons()
+    {
+        // v0.2.1 regression: fixed dialog heights cut the action buttons off
+        // (the New Category dialog showed no Create button at all). Every
+        // dialog now sizes to its content and docks its buttons at the
+        // bottom, with Enter/Esc wired through IsDefault/IsCancel.
+        var root = RepoRoot();
+        if (root == null) return;
+        foreach (var name in new[] { "CategoryDialog.xaml", "SettingsDialog.xaml", "PromptDialog.xaml" })
+        {
+            var text = File.ReadAllText(Path.Combine(root, "src", "ListPad", "Views", name));
+            Assert.Contains("SizeToContent=\"Height\"", text);
+            Assert.DoesNotContain(" Height=\"", text); // no fixed window height
+            Assert.Contains("DockPanel.Dock=\"Bottom\"", text);
+            Assert.Contains("IsDefault=\"True\"", text);
+            Assert.Contains("IsCancel=\"True\"", text);
+        }
+    }
+
+    [Fact]
+    public void CategoryCreateStaysDisabledUntilNameHasText()
+    {
+        var root = RepoRoot();
+        if (root == null) return;
+        var views = Path.Combine(root, "src", "ListPad", "Views");
+        var xaml = File.ReadAllText(Path.Combine(views, "CategoryDialog.xaml"));
+        Assert.Contains("x:Name=\"CreateButton\"", xaml);
+        Assert.Contains("IsEnabled=\"False\"", xaml); // starts disabled
+        var code = File.ReadAllText(Path.Combine(views, "CategoryDialog.xaml.cs"));
+        Assert.Contains("CreateButton.IsEnabled", code);
+        Assert.Contains("IsNullOrWhiteSpace(NameBox.Text)", code);
+    }
+
+    [Fact]
+    public void ThemesPaintComboBoxFromThemeTokens()
+    {
+        // v0.2.1 regression: the ComboBox style set colours only, so the
+        // default template painted the box and popup white and the theme
+        // text vanished. Every theme must carry the full template and a
+        // ComboBoxItem style.
+        var root = RepoRoot();
+        if (root == null) return;
+        foreach (var file in Directory.GetFiles(Path.Combine(root, "src", "ListPad", "Themes"), "*.xaml"))
+        {
+            var text = File.ReadAllText(file);
+            Assert.Contains("ThemedComboBoxTemplate", text);
+            Assert.Contains("PART_Popup", text);
+            Assert.Contains("TargetType=\"ComboBoxItem\"", text);
+            Assert.Contains("SurfaceBrush", text);
+        }
+    }
+
+    [Fact]
+    public void SettingsFolderFieldFollowsTheBackupToggle()
+    {
+        var root = RepoRoot();
+        if (root == null) return;
+        var views = Path.Combine(root, "src", "ListPad", "Views");
+        var xaml = File.ReadAllText(Path.Combine(views, "SettingsDialog.xaml"));
+        Assert.Contains("x:Name=\"BrowseButton\"", xaml);
+        var code = File.ReadAllText(Path.Combine(views, "SettingsDialog.xaml.cs"));
+        Assert.Contains("FolderBox.IsEnabled", code);
+        Assert.Contains("BrowseButton.IsEnabled", code);
     }
 }

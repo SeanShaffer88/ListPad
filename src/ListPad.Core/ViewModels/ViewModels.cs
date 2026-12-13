@@ -126,7 +126,10 @@ public partial class MainViewModel : ObservableObject
     /// <summary>When true, normal views include archived lists. Text search
     /// always searches archived lists too (see ApplyFilter).</summary>
     [ObservableProperty] private bool _includeArchived;
-    [ObservableProperty] private ListTemplate? _selectedTemplate;
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(CreateFromSelectedTemplateCommand))]
+    [NotifyCanExecuteChangedFor(nameof(DeleteSelectedTemplateCommand))]
+    private ListTemplate? _selectedTemplate;
     partial void OnSearchTextChanged(string value)=>ApplyFilter();
     partial void OnCurrentFilterChanged(SmartFilter value)=>ApplyFilter();
     partial void OnSelectedCategoryChanged(CategoryViewModel? value)=>ApplyFilter();
@@ -175,7 +178,8 @@ public partial class MainViewModel : ObservableObject
     // ---- Templates ----
     public bool CanSaveTemplate => SelectedList != null;
     public bool CanCreateFromTemplate => SelectedTemplate != null;
+    public bool CanDeleteTemplate => SelectedTemplate != null;
     [RelayCommand] public async Task SaveSelectedAsTemplateAsync(string? name){ if(SelectedList==null) return; var t=await new TemplateService(_data).SaveAsTemplateAsync(SelectedList.Model, name ?? SelectedList.Title); Templates.Add(t); }
-    [RelayCommand] public async Task CreateFromSelectedTemplateAsync(){ if(SelectedTemplate==null) return; var list=await new TemplateService(_data).CreateFromTemplateAsync(SelectedTemplate); var vm=new ListViewModel(list,_data); var cat=Categories.FirstOrDefault(c=>c.Id==list.CategoryId); vm.CategoryColor=cat?.ColorHex; vm.CategoryName=cat?.Name; Lists.Insert(0,vm); RefreshTags(); ApplyFilter(); SelectedList=vm; }
-    [RelayCommand] public async Task DeleteSelectedTemplateAsync(){ if(SelectedTemplate==null) return; await _data.DeleteTemplateAsync(SelectedTemplate.Id); Templates.Remove(SelectedTemplate); SelectedTemplate=null; }
+    [RelayCommand(CanExecute = nameof(CanCreateFromTemplate))] public async Task CreateFromSelectedTemplateAsync(){ if(SelectedTemplate==null) return; var list=await new TemplateService(_data).CreateFromTemplateAsync(SelectedTemplate); var vm=new ListViewModel(list,_data); var cat=Categories.FirstOrDefault(c=>c.Id==list.CategoryId); vm.CategoryColor=cat?.ColorHex; vm.CategoryName=cat?.Name; Lists.Insert(0,vm); RefreshTags(); ApplyFilter(); SelectedList=vm; }
+    [RelayCommand(CanExecute = nameof(CanDeleteTemplate))] public async Task DeleteSelectedTemplateAsync(){ if(SelectedTemplate==null) return; await _data.DeleteTemplateAsync(SelectedTemplate.Id); Templates.Remove(SelectedTemplate); SelectedTemplate=null; }
 }

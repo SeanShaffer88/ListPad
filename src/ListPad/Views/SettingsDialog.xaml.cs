@@ -13,10 +13,20 @@ public partial class SettingsDialog : Window
             if ((string)item.Tag == s.Theme) ThemeBox.SelectedItem = item;
         if (ThemeBox.SelectedItem == null) ThemeBox.SelectedIndex = 0;
         AutoBackupBox.IsChecked = s.AutoBackupEnabled;
+        UpdateFolderEnabled();
         FolderBox.Text = s.AutoBackupFolder ?? "";
         LastBackupText.Text = s.AutoBackupLastUtc.HasValue
             ? "Last automatic backup: " + s.AutoBackupLastUtc.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
             : "No automatic backup has run yet.";
+    }
+    // The folder field and Browse act only while the daily backup is on;
+    // both are clearly disabled while it is off.
+    private void AutoBackupBox_Toggled(object s, RoutedEventArgs e) => UpdateFolderEnabled();
+    private void UpdateFolderEnabled()
+    {
+        var on = AutoBackupBox.IsChecked == true;
+        FolderBox.IsEnabled = on;
+        BrowseButton.IsEnabled = on;
     }
     private void Browse_Click(object s, RoutedEventArgs e)
     {

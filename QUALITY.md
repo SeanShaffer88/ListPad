@@ -1,6 +1,8 @@
 # Quality
 
-Honest status for v0.2.0. No scores without evidence.
+Honest status for v0.2.1. No scores without evidence.
+
+- v0.2.1 coverage: the template command guards at the ViewModel level (both commands refuse to run with no template selected and accept with one), and XAML integrity for the field fixes (every dialog sizes to content with a bottom-docked button row and IsDefault/IsCancel set, no fixed dialog height, the category Create button starts disabled and is wired to the name text, every theme dictionary carries the full ComboBox template and a ComboBoxItem style, the Settings folder field and Browse button are wired to the backup toggle). The WPF compile is covered by Windows CI; the rendered dialogs and drop-downs on a real Windows run stay Unverified.
 
 - Core build (Linux, .NET SDK 10 with roll-forward to run net9.0 targets): Pass.
 - Test gate (xUnit console runner, Release): Pass. Failures, if any in future runs, are fixed before reporting.
