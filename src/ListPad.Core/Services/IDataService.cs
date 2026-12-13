@@ -20,4 +20,8 @@ public interface IDataService
     Task<IReadOnlyList<ListTemplate>> GetTemplatesAsync();
     Task<ListTemplate> SaveTemplateAsync(ListTemplate template);
     Task DeleteTemplateAsync(int id);
+    /// <summary>Replaces the whole collection with a validated backup
+    /// snapshot in ONE transaction, preserving the snapshot's timestamps.
+    /// A failure leaves the current collection untouched.</summary>
+    Task ReplaceAllAsync(BackupSnapshot snapshot, CancellationToken ct = default);
 }

@@ -1,0 +1,90 @@
+{
+  "app": "ListPad",
+  "schemaVersion": 2,
+  "exportedAtUtc": "2026-12-13T18:10:56.1961584Z",
+  "checksum": "F4BA7F96FEB4CB5AD8B2B6F2D53DD11432A4298B94239321340868CEFCF8A776",
+  "categories": [
+    {
+      "id": 1,
+      "name": "Home",
+      "colorHex": "#7FB069"
+    }
+  ],
+  "lists": [
+    {
+      "id": 1,
+      "title": "Packing",
+      "description": null,
+      "categoryId": 1,
+      "isPinned": true,
+      "isArchived": false,
+      "isHidden": false,
+      "createdAt": "2026-01-02T03:04:05Z",
+      "modifiedAt": "2026-12-13T18:10:56.0706106Z",
+      "tags": [
+        "travel"
+      ],
+      "items": [
+        {
+          "id": 1,
+          "listId": 1,
+          "text": "passport",
+          "isChecked": true,
+          "sortOrder": 0,
+          "dueDate": null,
+          "priority": 2,
+          "tags": [
+            "docs"
+          ]
+        },
+        {
+          "id": 2,
+          "listId": 1,
+          "text": "charge phone",
+          "isChecked": false,
+          "sortOrder": 1,
+          "dueDate": "2026-01-05T00:00:00",
+          "priority": 1,
+          "tags": []
+        }
+      ]
+    }
+  ],
+  "templates": [
+    {
+      "id": 1,
+      "name": "Packing template",
+      "createdAt": "2026-12-13T18:10:56.1251143Z",
+      "title": "Packing",
+      "description": null,
+      "tags": [
+        "travel"
+      ],
+      "items": [
+        {
+          "text": "passport",
+          "priority": 2,
+          "tags": [
+            "docs"
+          ]
+        },
+        {
+          "text": "charge phone",
+          "priority": 1,
+          "tags": []
+        }
+      ]
+    }
+  ],
+  "settings": {
+    "schemaVersion": 2,
+    "isGridView": true,
+    "showHidden": false,
+    "theme": "Light",
+    "autoBackupEnabled": false,
+    "autoBackupFolder": null,
+    "autoBackupLastUtc": null,
+    "selectedCategoryId": null,
+    "smartFilter": "All"
+  }
+}

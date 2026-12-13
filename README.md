@@ -68,6 +68,7 @@ All data is local. The database is at `%LOCALAPPDATA%\ListPad\listpad.db` (SQLit
 - v0.1.3 features (hide lists, expand/collapse all, read mode, ZIP backup/restore): Core logic, the schema v2 migration, and the backup round-trip are covered by the test suite. The WPF wiring and the rendered look are **Unverified** until the Windows CI gate and a real run.
 - v0.2.0 features (migration framework with a failure test, backup checksum, tags, combined search/filter, per-list export/import, automatic backup, templates, light and high-contrast themes, keyboard flow): Core logic is covered by the test suite, including theme token parity and XAML integrity checks. The WPF wiring, the rendered themes, and a real Windows launch are **Unverified** until the Windows CI gate and a real run.
 - v0.2.1 field fixes (dialog action buttons cut off by fixed heights, drop-down text invisible on the default white template, template buttons live with no selection, Settings folder field state): the guards and the XAML patterns are covered by the test suite. The rendered fix on a real Windows run is **Unverified**.
+- Desk redesign Phase 0 (data safety, on an unmerged branch): atomic writes, one-transaction restore with the backup's own dates, frozen-format checks for old backups with genuine old-format fixture files in the test suite, snapshot safety copies, newer-database refusal, staged database import, safe backup publishing, the Delete-key focus fix, and the move to .NET 10 LTS. Core tests cover each point. Windows startup, memory, and screen run are **Unverified**.
 - Installing the .paf.exe through the PortableApps.com Platform: **Unverified**.
 - Release shape: tag-only via `release.yml` — `ListPad-v{VERSION}-x64-Setup.exe` (CrimsonInstall) + `ListPadPortable_{VERSION}.0.paf.exe` + `SHA256SUMS.txt`. See DECISIONS.md.
 - Startup time and memory targets from the brief are **Unverified** until measured on Windows.
@@ -79,7 +80,7 @@ All data is local. The database is at `%LOCALAPPDATA%\ListPad\listpad.db` (SQLit
 
 ## Build
 
-You need Windows and the .NET 9 SDK (or Visual Studio 2022).
+You need Windows and the .NET 10 SDK (or Visual Studio 2026).
 
 ```powershell
 dotnet build ListPad.sln -c Release

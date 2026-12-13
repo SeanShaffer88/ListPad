@@ -75,7 +75,9 @@
   <KeyBinding Modifiers="Control" Key="N" Command="{Binding NewListCommand}"/>
   <KeyBinding Modifiers="Control+Shift" Key="N" Command="{Binding NewCategoryCommand}"/>
   <KeyBinding Modifiers="Control" Key="G" Command="{Binding ToggleViewModeCommand}"/>
-  <KeyBinding Key="Delete" Command="{Binding DeleteSelectedCommand}"/>
+  <!-- No window-level Delete binding: Delete is handled in PreviewKeyDown,
+       scoped to focus inside the card shelf, so it can never fire while a
+       text editor, combo box, or item row has focus. -->
  </Window.InputBindings>
  <DockPanel>
   <!-- Top bar. The Grid toggle and Settings get explicit minimum widths,
