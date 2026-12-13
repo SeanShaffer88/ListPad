@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A new checklist icon makes ListPad easier to find on the taskbar.
+
 ## [0.1.3] - 2026-12-02
 
 - Hide lists: a list can be hidden from the detail pane (Hide / Unhide). Hidden lists stay out of the list views, smart filters, and search until you turn on the eye toggle in the top bar ("Show hidden lists"). Shown hidden lists are dimmed and carry a HIDDEN chip on the card. Stored as a new `IsHidden` column; the database schema moves to version 2 with a migration that keeps all existing data.
