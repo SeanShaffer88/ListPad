@@ -196,13 +196,14 @@ CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
 
     private static async Task<int> InsertItemRowAsync(SqliteConnection c, SqliteTransaction tx, ListItem item)
     {
-        await using var cmd = Cmd(c, tx, "INSERT INTO ListItems(ListId,Text,IsChecked,SortOrder,DueDate,Priority) VALUES($l,$t,$ch,$s,$d,$p); SELECT last_insert_rowid();");
+        await using var cmd = Cmd(c, tx, "INSERT INTO ListItems(ListId,Text,IsChecked,SortOrder,DueDate,Priority,LinkedListId) VALUES($l,$t,$ch,$s,$d,$p,$ll); SELECT last_insert_rowid();");
         cmd.Parameters.AddWithValue("$l", item.ListId);
         cmd.Parameters.AddWithValue("$t", item.Text);
         cmd.Parameters.AddWithValue("$ch", item.IsChecked ? 1 : 0);
         cmd.Parameters.AddWithValue("$s", item.SortOrder);
         cmd.Parameters.AddWithValue("$d", item.DueDate.HasValue ? (object)F(item.DueDate.Value) : DBNull.Value);
         cmd.Parameters.AddWithValue("$p", (int)item.Priority);
+        cmd.Parameters.AddWithValue("$ll", (object?)item.LinkedListId ?? DBNull.Value);
         return Convert.ToInt32(await cmd.ExecuteScalarAsync());
     }
 
@@ -257,8 +258,8 @@ CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
 
     public async Task<IReadOnlyList<ListItem>> GetItemsAsync(int listId)
     {
-        await InitializeAsync(); var result = new List<ListItem>(); await using var c = Open(); await using var cmd = c.CreateCommand(); cmd.CommandText = "SELECT Id,ListId,Text,IsChecked,SortOrder,DueDate,Priority FROM ListItems WHERE ListId=$id ORDER BY SortOrder"; cmd.Parameters.AddWithValue("$id", listId);
-        await using var r = await cmd.ExecuteReaderAsync(); while (await r.ReadAsync()) result.Add(new ListItem { Id = r.GetInt32(0), ListId = r.GetInt32(1), Text = r.GetString(2), IsChecked = r.GetInt32(3) == 1, SortOrder = r.GetInt32(4), DueDate = r.IsDBNull(5) ? null : P(r.GetString(5)), Priority = (Priority)r.GetInt32(6) }); return result;
+        await InitializeAsync(); var result = new List<ListItem>(); await using var c = Open(); await using var cmd = c.CreateCommand(); cmd.CommandText = "SELECT Id,ListId,Text,IsChecked,SortOrder,DueDate,Priority,LinkedListId FROM ListItems WHERE ListId=$id ORDER BY SortOrder"; cmd.Parameters.AddWithValue("$id", listId);
+        await using var r = await cmd.ExecuteReaderAsync(); while (await r.ReadAsync()) result.Add(new ListItem { Id = r.GetInt32(0), ListId = r.GetInt32(1), Text = r.GetString(2), IsChecked = r.GetInt32(3) == 1, SortOrder = r.GetInt32(4), DueDate = r.IsDBNull(5) ? null : P(r.GetString(5)), Priority = (Priority)r.GetInt32(6), LinkedListId = r.IsDBNull(7) ? null : r.GetInt32(7) }); return result;
     }
 
     // ---- Writes (all multi-write paths are atomic) ------------------------
@@ -288,6 +289,11 @@ CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
 
     public async Task DeleteListAsync(int id) => await WriteAtomicallyAsync(async (c, tx, ct) =>
     {
+        // Deleting a target removes the reference, never the source
+        // item: clear inbound links in the same transaction (the FK's
+        // ON DELETE SET NULL covers pragma-enabled readers too).
+        await using (var clear = Cmd(c, tx, "UPDATE ListItems SET LinkedListId=NULL WHERE LinkedListId=$id;"))
+        { clear.Parameters.AddWithValue("$id", id); await clear.ExecuteNonQueryAsync(); }
         await using var cmd = Cmd(c, tx, "DELETE FROM ListItems WHERE ListId=$id; DELETE FROM Lists WHERE Id=$id;");
         cmd.Parameters.AddWithValue("$id", id);
         await cmd.ExecuteNonQueryAsync();
@@ -310,9 +316,9 @@ CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
             }
             else
             {
-                await using var cmd = Cmd(c, tx, "UPDATE ListItems SET Text=$t,IsChecked=$ch,SortOrder=$s,DueDate=$d,Priority=$p WHERE Id=$id;");
+                await using var cmd = Cmd(c, tx, "UPDATE ListItems SET Text=$t,IsChecked=$ch,SortOrder=$s,DueDate=$d,Priority=$p,LinkedListId=$ll WHERE Id=$id;");
                 cmd.Parameters.AddWithValue("$id", item.Id);
-                cmd.Parameters.AddWithValue("$t", item.Text); cmd.Parameters.AddWithValue("$ch", item.IsChecked ? 1 : 0); cmd.Parameters.AddWithValue("$s", item.SortOrder); cmd.Parameters.AddWithValue("$d", item.DueDate.HasValue ? (object)F(item.DueDate.Value) : DBNull.Value); cmd.Parameters.AddWithValue("$p", (int)item.Priority);
+                cmd.Parameters.AddWithValue("$t", item.Text); cmd.Parameters.AddWithValue("$ch", item.IsChecked ? 1 : 0); cmd.Parameters.AddWithValue("$s", item.SortOrder); cmd.Parameters.AddWithValue("$d", item.DueDate.HasValue ? (object)F(item.DueDate.Value) : DBNull.Value); cmd.Parameters.AddWithValue("$p", (int)item.Priority); cmd.Parameters.AddWithValue("$ll", (object?)item.LinkedListId ?? DBNull.Value);
                 await cmd.ExecuteNonQueryAsync();
             }
             await ReplaceTagsAsync(c, tx, "ItemTags", "ItemId", item.Id, item.Tags);
@@ -416,8 +422,11 @@ CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
     // snapshot is fully validated by BackupService before this runs; a
     // failure here still rolls everything back.
 
-    public async Task ReplaceAllAsync(BackupSnapshot snapshot, CancellationToken ct = default)
+    public async Task<RestoreReport> ReplaceAllAsync(BackupSnapshot snapshot, CancellationToken ct = default)
     {
+        var report = new RestoreReport();
+        var listIdMap = new Dictionary<int, int>();
+        var pendingLinks = new List<(int NewItemId, int OldTargetListId, string ItemText)>();
         await WriteAtomicallyAsync(async (c, tx, token) =>
         {
             await using (var wipe = Cmd(c, tx, "DELETE FROM ItemTags; DELETE FROM ListTags; DELETE FROM ListItems; DELETE FROM Templates; DELETE FROM SavedViews; DELETE FROM Lists; DELETE FROM Categories;"))
@@ -451,12 +460,16 @@ CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
                     ModifiedAt = list.ModifiedAt,
                 };
                 var newListId = await InsertListRowAsync(c, tx, copy);
+                listIdMap[list.Id] = newListId;
                 await ReplaceTagsAsync(c, tx, "ListTags", "ListId", newListId, list.Tags);
                 foreach (var item in list.Items.OrderBy(i => i.SortOrder))
                 {
+                    // Links are restored in a second pass below, once
+                    // every list has its new ID. Rows go in unlinked.
                     var row = new ListItem { ListId = newListId, Text = item.Text, IsChecked = item.IsChecked, SortOrder = item.SortOrder, DueDate = item.DueDate, Priority = item.Priority };
                     var newItemId = await InsertItemRowAsync(c, tx, row);
                     await ReplaceTagsAsync(c, tx, "ItemTags", "ItemId", newItemId, item.Tags);
+                    if (item.LinkedListId is int oldTarget) pendingLinks.Add((newItemId, oldTarget, item.Text));
                 }
             }
             foreach (var t in snapshot.Templates)
@@ -477,7 +490,27 @@ CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
                 cmd.Parameters.AddWithValue("$pl", payload);
                 await cmd.ExecuteNonQueryAsync();
             }
+            // Second pass: remap link edges by old -> new list IDs. A
+            // target that is not part of this restore stays unlinked
+            // and is named in the report — never attached by a
+            // coincidental matching ID.
+            foreach (var (newItemId, oldTarget, itemText) in pendingLinks)
+            {
+                if (listIdMap.TryGetValue(oldTarget, out var newTarget))
+                {
+                    await using var cmd = Cmd(c, tx, "UPDATE ListItems SET LinkedListId=$t WHERE Id=$id;");
+                    cmd.Parameters.AddWithValue("$t", newTarget);
+                    cmd.Parameters.AddWithValue("$id", newItemId);
+                    await cmd.ExecuteNonQueryAsync();
+                }
+                else
+                {
+                    report.UnresolvedLinks++;
+                    report.Notes.Add($"Item '{itemText}' linked to a list that is not in this backup; the link was left out.");
+                }
+            }
         }, ct);
+        return report;
     }
 
     // ---- Inbox, paste, saved views (schema v4) ------------------------------
@@ -566,6 +599,115 @@ CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
     }
 
     public async Task DeleteSavedViewAsync(int id) { await InitializeAsync(); await using var c = Open(); await using var cmd = c.CreateCommand(); cmd.CommandText = "DELETE FROM SavedViews WHERE Id=$id"; cmd.Parameters.AddWithValue("$id", id); await cmd.ExecuteNonQueryAsync(); }
+
+    // ---- Linked checklists (schema v5) ------------------------------------
+
+    /// <summary>Links an item to another checklist. The guard and the
+    /// write share one transaction: self-links and any cycle (checked
+    /// with the prompt's recursive reachability walk from the target
+    /// back to the source list) are rejected before the edge is set.</summary>
+    public async Task LinkItemAsync(int itemId, int targetListId, CancellationToken ct = default)
+    {
+        await WriteAtomicallyAsync(async (c, tx, token) =>
+        {
+            int sourceListId;
+            await using (var q = Cmd(c, tx, "SELECT ListId FROM ListItems WHERE Id=$id;"))
+            {
+                q.Parameters.AddWithValue("$id", itemId);
+                var v = await q.ExecuteScalarAsync(token);
+                if (v == null) throw new InvalidOperationException("That item no longer exists.");
+                sourceListId = Convert.ToInt32(v);
+            }
+            await using (var q = Cmd(c, tx, "SELECT COUNT(*) FROM Lists WHERE Id=$id;"))
+            {
+                q.Parameters.AddWithValue("$id", targetListId);
+                if (Convert.ToInt64(await q.ExecuteScalarAsync(token)) == 0)
+                    throw new InvalidOperationException("That checklist no longer exists.");
+            }
+            if (sourceListId == targetListId)
+                throw new InvalidOperationException("An item cannot link to its own list.");
+            const string cycleSql = """
+                WITH RECURSIVE reach(id) AS (
+                  SELECT $target
+                  UNION ALL
+                  SELECT li.LinkedListId
+                  FROM ListItems li JOIN reach ON li.ListId = reach.id
+                  WHERE li.LinkedListId IS NOT NULL)
+                SELECT COUNT(*) FROM reach WHERE id = $source;
+                """;
+            await using (var q = Cmd(c, tx, cycleSql))
+            {
+                q.Parameters.AddWithValue("$target", targetListId);
+                q.Parameters.AddWithValue("$source", sourceListId);
+                if (Convert.ToInt64(await q.ExecuteScalarAsync(token)) > 0)
+                    throw new InvalidOperationException("That link would create a loop of checklists.");
+            }
+            await using var cmd = Cmd(c, tx, "UPDATE ListItems SET LinkedListId=$t WHERE Id=$id;");
+            cmd.Parameters.AddWithValue("$t", targetListId);
+            cmd.Parameters.AddWithValue("$id", itemId);
+            await cmd.ExecuteNonQueryAsync(token);
+            await TouchListAsync(c, tx, sourceListId, _clock.GetUtcNow().UtcDateTime);
+        }, ct);
+    }
+
+    public async Task UnlinkItemAsync(int itemId, CancellationToken ct = default)
+    {
+        await WriteAtomicallyAsync(async (c, tx, token) =>
+        {
+            int? sourceListId = null;
+            await using (var q = Cmd(c, tx, "SELECT ListId FROM ListItems WHERE Id=$id;"))
+            {
+                q.Parameters.AddWithValue("$id", itemId);
+                var v = await q.ExecuteScalarAsync(token);
+                if (v != null) sourceListId = Convert.ToInt32(v);
+            }
+            await using var cmd = Cmd(c, tx, "UPDATE ListItems SET LinkedListId=NULL WHERE Id=$id;");
+            cmd.Parameters.AddWithValue("$id", itemId);
+            await cmd.ExecuteNonQueryAsync(token);
+            if (sourceListId is int id) await TouchListAsync(c, tx, id, _clock.GetUtcNow().UtcDateTime);
+        }, ct);
+    }
+
+    /// <summary>Turns an item into a checklist: creates the new list
+    /// (titled with the item's text) and links the item to it, in one
+    /// transaction.</summary>
+    public async Task<PadList> ConvertItemToChecklistAsync(int itemId, CancellationToken ct = default)
+    {
+        var now = _clock.GetUtcNow().UtcDateTime;
+        return await WriteAtomicallyAsync(async (c, tx, token) =>
+        {
+            string text; int sourceListId;
+            await using (var q = Cmd(c, tx, "SELECT Text, ListId FROM ListItems WHERE Id=$id;"))
+            {
+                q.Parameters.AddWithValue("$id", itemId);
+                await using var r = await q.ExecuteReaderAsync(token);
+                if (!await r.ReadAsync(token)) throw new InvalidOperationException("That item no longer exists.");
+                text = r.GetString(0); sourceListId = r.GetInt32(1);
+            }
+            var created = new PadList { Title = text, CreatedAt = now, ModifiedAt = now };
+            var newListId = await InsertListRowAsync(c, tx, created);
+            created.Id = newListId;
+            await using var cmd = Cmd(c, tx, "UPDATE ListItems SET LinkedListId=$t WHERE Id=$id;");
+            cmd.Parameters.AddWithValue("$t", newListId);
+            cmd.Parameters.AddWithValue("$id", itemId);
+            await cmd.ExecuteNonQueryAsync(token);
+            await TouchListAsync(c, tx, sourceListId, now);
+            return created;
+        }, ct);
+    }
+
+    /// <summary>One grouped query for a target's progress — never one
+    /// query per row.</summary>
+    public async Task<(int Done, int Total)> GetLinkedProgressAsync(int listId)
+    {
+        await InitializeAsync();
+        await using var c = Open(); await using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT COALESCE(SUM(IsChecked),0), COUNT(*) FROM ListItems WHERE ListId=$id;";
+        cmd.Parameters.AddWithValue("$id", listId);
+        await using var r = await cmd.ExecuteReaderAsync();
+        await r.ReadAsync();
+        return (r.GetInt32(0), r.GetInt32(1));
+    }
 
     // ---- Raw database export / import --------------------------------------
     // Export is a consistent snapshot (VACUUM INTO a sibling temp file,

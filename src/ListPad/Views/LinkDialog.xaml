@@ -1,0 +1,14 @@
+<Window x:Class="ListPad.Views.LinkDialog" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Link to a checklist" Width="420" SizeToContent="Height" WindowStartupLocation="CenterOwner" Background="{DynamicResource WindowBackgroundBrush}">
+ <!-- Link choices for one item: turn it into a new checklist, or link
+      it to an existing one. The item stays a normal row in its list
+      either way; nothing is copied or moved. -->
+ <StackPanel Margin="16">
+  <Button Content="Turn into a new checklist" Click="New_Click" HorizontalAlignment="Left" AutomationProperties.Name="Turn item into a new checklist"/>
+  <TextBlock Text="Or link to an existing checklist:" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,12,0,4"/>
+  <ListBox x:Name="ListsBox" DisplayMemberPath="Title" Height="180" AutomationProperties.Name="Existing checklists"/>
+  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+   <Button Content="Link" Style="{StaticResource PrimaryButtonStyle}" Click="Link_Click" Margin="0,0,8,0" AutomationProperties.Name="Link to the selected checklist"/>
+   <Button Content="Cancel" Click="Cancel_Click" AutomationProperties.Name="Cancel link"/>
+  </StackPanel>
+ </StackPanel>
+</Window>

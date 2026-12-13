@@ -32,6 +32,12 @@ public class ListItem
     public Priority Priority { get; set; } = Priority.Normal;
     /// <summary>Free-form tags on the item (schema v3, ItemTags table).</summary>
     public List<string> Tags { get; set; } = new();
+    /// <summary>Optional link to another checklist (schema v5). The
+    /// item stays a normal row in its own list; the link is an edge to
+    /// the target list, never a copy and never a move. Deleting the
+    /// target clears the link (ON DELETE SET NULL, applied in the
+    /// delete transaction as well).</summary>
+    public int? LinkedListId { get; set; }
 }
 /// <summary>A named saved view (schema v4). It stores filter state —
 /// query, category, tag, smart filter, archived flag, or the Due view —

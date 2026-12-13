@@ -18,7 +18,7 @@ public sealed record MigrationStep(int Version, string Name, Func<SqliteConnecti
 /// </summary>
 public static class SchemaMigrations
 {
-    public const int CurrentVersion = 4;
+    public const int CurrentVersion = 5;
 
     public static IReadOnlyList<MigrationStep> All { get; } = new List<MigrationStep>
     {
@@ -45,6 +45,12 @@ CREATE INDEX IF NOT EXISTS IX_ItemTags_Tag ON ItemTags(Tag);");
             await ExecAsync(c, @"
 CREATE UNIQUE INDEX IF NOT EXISTS IX_Lists_Inbox ON Lists(IsInbox) WHERE IsInbox = 1;
 CREATE TABLE IF NOT EXISTS SavedViews(Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT NOT NULL, IsPinned INTEGER NOT NULL DEFAULT 0, Payload TEXT NOT NULL);");
+        }),
+        new(5, "Linked checklists", async c =>
+        {
+            if (!await ColumnExistsAsync(c, "ListItems", "LinkedListId"))
+                await ExecAsync(c, "ALTER TABLE ListItems ADD COLUMN LinkedListId INTEGER REFERENCES Lists(Id) ON DELETE SET NULL;");
+            await ExecAsync(c, "CREATE INDEX IF NOT EXISTS IX_ListItems_LinkedList ON ListItems(LinkedListId) WHERE LinkedListId IS NOT NULL;");
         }),
     };
 

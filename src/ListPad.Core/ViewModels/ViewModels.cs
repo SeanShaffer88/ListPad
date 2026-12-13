@@ -17,6 +17,14 @@ public partial class CategoryViewModel : ObservableObject
 }
 public partial class ListItemViewModel : ObservableObject
 {
+    /// <summary>The linked checklist's ID, if this item links to one.</summary>
+    public int? LinkedListId => Model.LinkedListId;
+    public bool HasLink => Model.LinkedListId != null;
+    /// <summary>Display state for the link chip, filled by
+    /// MainViewModel.RefreshLinksAsync (title + grouped progress).</summary>
+    [ObservableProperty] private string? _linkedListTitle;
+    [ObservableProperty] private string? _linkedProgressText;
+    public void NotifyLinkChanged(){ OnPropertyChanged(nameof(LinkedListId)); OnPropertyChanged(nameof(HasLink)); }
     public ListItem Model { get; }
     /// <summary>Raised after the item's tags change, so the owning list can
     /// persist them. Set by <see cref="ListViewModel"/>.</summary>
@@ -206,7 +214,7 @@ public partial class MainViewModel : ObservableObject
     partial void OnSelectedTagChanged(string? value)=>ApplyFilter();
     partial void OnIncludeArchivedChanged(bool value)=>ApplyFilter();
     partial void OnShowHiddenChanged(bool value)=>ApplyFilter();
-    public async Task LoadAsync(){ Lists.Clear(); Categories.Clear(); Templates.Clear(); foreach(var c in await _data.GetCategoriesAsync()){ var vm=new CategoryViewModel(c); vm.Sync(); Categories.Add(vm);} foreach(var l in await _data.GetListsAsync(true)) Lists.Add(WrapVm(l)); foreach(var t in await _data.GetTemplatesAsync()) Templates.Add(t); SavedViews.Clear(); foreach(var v in await _data.GetSavedViewsAsync()) SavedViews.Add(v); RefreshTags(); ApplyFilter(); }
+    public async Task LoadAsync(){ Lists.Clear(); Categories.Clear(); Templates.Clear(); foreach(var c in await _data.GetCategoriesAsync()){ var vm=new CategoryViewModel(c); vm.Sync(); Categories.Add(vm);} foreach(var l in await _data.GetListsAsync(true)) Lists.Add(WrapVm(l)); foreach(var t in await _data.GetTemplatesAsync()) Templates.Add(t); SavedViews.Clear(); foreach(var v in await _data.GetSavedViewsAsync()) SavedViews.Add(v); RefreshTags(); ApplyFilter(); await RefreshLinksAsync(); }
     /// <summary>Creates a list view model wired for category display and
     /// for save-failure reporting into the status line.</summary>
     public ListViewModel WrapVm(PadList model){ var vm=new ListViewModel(model,_data); var cat=Categories.FirstOrDefault(c=>c.Id==model.CategoryId); vm.CategoryColor=cat?.ColorHex; vm.CategoryName=cat?.Name; vm.Notify=msg=>StatusMessage=msg; return vm; }
@@ -302,6 +310,80 @@ public partial class MainViewModel : ObservableObject
     public async Task TogglePinSavedViewAsync(SavedView view){ view.IsPinned = !view.IsPinned; await _data.SaveSavedViewAsync(view); var ordered = SavedViews.OrderByDescending(v => v.IsPinned).ThenBy(v => v.Name).ToList(); SavedViews.Clear(); foreach (var v in ordered) SavedViews.Add(v); }
     public async Task RenameSavedViewAsync(SavedView view, string name){ view.Name = name; await _data.SaveSavedViewAsync(view); }
     public async Task DeleteSavedViewAsync(SavedView view){ await _data.DeleteSavedViewAsync(view.Id); SavedViews.Remove(view); }
+    // ---- Linked checklists ----
+    /// <summary>Fills every link chip: the target's title and its
+    /// grouped progress ("N of M done"), one query per target.</summary>
+    public async Task RefreshLinksAsync()
+    {
+        var progress = new Dictionary<int, (int Done, int Total)>();
+        foreach (var targetId in Lists.SelectMany(l => l.Items).Select(i => i.LinkedListId).OfType<int>().Distinct())
+            progress[targetId] = await _data.GetLinkedProgressAsync(targetId);
+        foreach (var list in Lists)
+            foreach (var item in list.Items)
+            {
+                if (item.LinkedListId is int targetId)
+                {
+                    item.LinkedListTitle = Lists.FirstOrDefault(l => l.Id == targetId)?.Title ?? "Checklist";
+                    if (progress.TryGetValue(targetId, out var p)) item.LinkedProgressText = $"{p.Done} of {p.Total} done";
+                }
+                else { item.LinkedListTitle = null; item.LinkedProgressText = null; }
+            }
+    }
+    public async Task TurnIntoChecklistAsync(ListItemViewModel? item)
+    {
+        if (item == null || item.Id == 0) return;
+        try
+        {
+            var created = await _data.ConvertItemToChecklistAsync(item.Id);
+            item.Model.LinkedListId = created.Id;
+            item.NotifyLinkChanged();
+            var vm = WrapVm(await _data.GetListWithItemsAsync(created.Id) ?? created);
+            Lists.Add(vm);
+            ApplyFilter();
+            await RefreshLinksAsync();
+            StatusMessage = $"Created the checklist '{created.Title}' and linked the item to it.";
+        }
+        catch (Exception ex) { StatusMessage = ex.Message; }
+    }
+    public async Task LinkItemToAsync(ListItemViewModel? item, ListViewModel? target)
+    {
+        if (item == null || target == null || item.Id == 0) return;
+        try
+        {
+            await _data.LinkItemAsync(item.Id, target.Id);
+            item.Model.LinkedListId = target.Id;
+            item.NotifyLinkChanged();
+            await RefreshLinksAsync();
+        }
+        catch (Exception ex) { StatusMessage = ex.Message; }
+    }
+    public async Task UnlinkItemAsync(ListItemViewModel? item)
+    {
+        if (item == null || item.Id == 0) return;
+        try
+        {
+            await _data.UnlinkItemAsync(item.Id);
+            item.Model.LinkedListId = null;
+            item.NotifyLinkChanged();
+            await RefreshLinksAsync();
+        }
+        catch (Exception ex) { StatusMessage = ex.Message; }
+    }
+    /// <summary>Opens a linked checklist. Hidden targets stay hidden:
+    /// the user is told to turn on Show hidden rather than the link
+    /// silently revealing the list. Archived targets open read-only
+    /// (the editor shows its archived banner).</summary>
+    public void OpenLinked(ListItemViewModel? item)
+    {
+        if (item?.LinkedListId is not int targetId) return;
+        var target = Lists.FirstOrDefault(l => l.Id == targetId);
+        if (target == null) { StatusMessage = "That checklist no longer exists."; return; }
+        if (target.IsHidden && !ShowHidden) { StatusMessage = "That checklist is hidden. Turn on Show hidden to open it."; return; }
+        IsDueView = false;
+        SelectedList = target;
+        ItemFocusRequested?.Invoke(target, null);
+    }
+
     // ---- Paste ----
     /// <summary>Pastes a checklist from text the user supplied. With no
     /// target, rows go to the Inbox (created lazily, here, on this
@@ -325,6 +407,7 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand] public async Task NewListAsync(){ var list=new PadList{Title="Untitled List",CategoryId=SelectedCategory?.Id}; await _data.SaveListAsync(list); var vm=WrapVm(list); Lists.Insert(0,vm); ApplyFilter(); SelectedList=vm; }
     [RelayCommand(CanExecute = nameof(CanDeleteSelected))] public async Task DeleteSelectedAsync(){ if(SelectedList==null) return; await _data.DeleteListAsync(SelectedList.Id); Lists.Remove(SelectedList); SelectedList=null; RefreshTags(); ApplyFilter(); }
     [RelayCommand] public async Task ArchiveSelectedAsync(){ if(SelectedList==null) return; await _data.ArchiveListAsync(SelectedList.Id,true); SelectedList.IsArchived=true; ApplyFilter(); }
+    [RelayCommand] public async Task UnarchiveSelectedAsync(){ if(SelectedList==null) return; await _data.ArchiveListAsync(SelectedList.Id,false); SelectedList.IsArchived=false; ApplyFilter(); }
     [RelayCommand] public async Task HideSelectedAsync(){ if(SelectedList==null) return; var target=!SelectedList.IsHidden; await _data.HideListAsync(SelectedList.Id,target); SelectedList.IsHidden=target; ApplyFilter(); }
     [RelayCommand] public void ExpandAll(){ foreach(var l in FilteredLists) l.IsExpanded=true; }
     [RelayCommand] public void CollapseAll(){ foreach(var l in FilteredLists) l.IsExpanded=false; }

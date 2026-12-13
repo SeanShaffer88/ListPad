@@ -91,6 +91,29 @@ public partial class ChecklistEditor : UserControl
         return null;
     }
 
+    private void OpenLinked_Click(object s, RoutedEventArgs e)
+    {
+        if ((s as FrameworkElement)?.DataContext is ListItemViewModel item) Vm.OpenLinked(item);
+    }
+    private async void Unlink_Click(object s, RoutedEventArgs e)
+    {
+        if ((s as FrameworkElement)?.DataContext is ListItemViewModel item) await Vm.UnlinkItemAsync(item);
+    }
+    private async void Link_Click(object s, RoutedEventArgs e)
+    {
+        if ((s as FrameworkElement)?.DataContext is not ListItemViewModel item) return;
+        var owner = Window.GetWindow(this);
+        if (owner == null) return;
+        // Candidates: every list but the item's own (self-links are
+        // rejected in Core as well). Hidden lists stay out unless the
+        // user shows hidden lists.
+        var candidates = Vm.Lists.Where(l => l.Id != Vm.SelectedList?.Id && (Vm.ShowHidden || !l.IsHidden)).ToList();
+        var dlg = new LinkDialog(candidates) { Owner = owner };
+        if (dlg.ShowDialog() != true) return;
+        if (dlg.CreateNew) await Vm.TurnIntoChecklistAsync(item);
+        else if (dlg.ChosenList != null) await Vm.LinkItemToAsync(item, dlg.ChosenList);
+    }
+
     private void Back_Click(object s, RoutedEventArgs e)
     {
         Vm.Layout.BackToShelf();
