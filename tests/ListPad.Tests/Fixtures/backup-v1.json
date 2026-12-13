@@ -1,0 +1,51 @@
+{
+  "app": "ListPad",
+  "schemaVersion": 1,
+  "exportedAtUtc": "2026-01-04T00:00:00Z",
+  "categories": [
+    {
+      "id": 1,
+      "name": "Home",
+      "colorHex": "#7FB069"
+    }
+  ],
+  "lists": [
+    {
+      "id": 1,
+      "title": "Packing",
+      "categoryId": 1,
+      "isPinned": true,
+      "isArchived": false,
+      "isHidden": false,
+      "createdAt": "2026-01-02T03:04:05Z",
+      "modifiedAt": "2026-12-13T18:10:56.0706106Z",
+      "items": [
+        {
+          "id": 1,
+          "listId": 1,
+          "text": "passport",
+          "isChecked": true,
+          "sortOrder": 0,
+          "priority": 2
+        },
+        {
+          "id": 2,
+          "listId": 1,
+          "text": "charge phone",
+          "isChecked": false,
+          "sortOrder": 1,
+          "dueDate": "2026-01-05T00:00:00",
+          "priority": 1
+        }
+      ]
+    }
+  ],
+  "settings": {
+    "schemaVersion": 2,
+    "isGridView": true,
+    "showHidden": false,
+    "theme": "Light",
+    "autoBackupEnabled": false,
+    "smartFilter": "All"
+  }
+}

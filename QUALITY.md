@@ -1,6 +1,8 @@
 # Quality
 
-Honest status for v0.2.1. No scores without evidence.
+Honest status for v0.2.1, plus the unmerged desk-redesign branch. No scores without evidence.
+
+- Desk redesign Phase 0 (branch `next/phase0-data-safety`, draft PR, not merged): .NET 10 LTS retarget; atomic multi-write transactions with a forced-failure rollback test; one-transaction restore that preserves backup timestamps; frozen v2 backup DTOs proven against genuine v1/v2 fixture files written by the v0.2.1 code (tampered and duplicate-entry archives refused); newer-schema database refused before writes; pre-migration safety copy is a VACUUM INTO snapshot and is test-proven to hold the data; raw DB import validates a staged file and refuses foreign files; Delete key is focus-scoped in the shell (source-level integrity tests; the rendered Windows behaviour stays Unverified). Baseline before the phase: the v0.2.1 Core gate was green on the pristine tree. Windows startup time, idle memory, and large-collection behaviour on a real machine: Unverified — no Windows machine is available to this work.
 
 - v0.2.1 coverage: the template command guards at the ViewModel level (both commands refuse to run with no template selected and accept with one), and XAML integrity for the field fixes (every dialog sizes to content with a bottom-docked button row and IsDefault/IsCancel set, no fixed dialog height, the category Create button starts disabled and is wired to the name text, every theme dictionary carries the full ComboBox template and a ComboBoxItem style, the Settings folder field and Browse button are wired to the backup toggle). The WPF compile is covered by Windows CI; the rendered dialogs and drop-downs on a real Windows run stay Unverified.
 

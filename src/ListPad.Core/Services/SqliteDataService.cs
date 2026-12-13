@@ -1,7 +1,25 @@
 
+using System.Text.Json;
 using ListPad.Core.Models;
 using Microsoft.Data.Sqlite;
 namespace ListPad.Core.Services;
+
+/// <summary>
+/// SQLite data service. Data-safety rules (Phase 0 of the desk redesign):
+/// - Every multi-write mutation runs on ONE connection inside ONE
+///   transaction (<see cref="WriteAtomicallyAsync{T}"/>). A failure rolls
+///   the whole mutation back; callers refresh the view only from committed
+///   data.
+/// - Item writes touch the parent list's ModifiedAt in the same
+///   transaction, so "Edited today" sees real item edits.
+/// - A database whose schema version is newer than this build is refused
+///   before any write, never silently downgraded.
+/// - The pre-migration safety copy is a consistent SQLite snapshot
+///   (VACUUM INTO), so WAL content is never lost by a raw file copy.
+/// - Raw database import is staged and validated before it can replace
+///   the live file; export is a consistent snapshot, never a file copy of
+///   a live WAL database.
+/// </summary>
 public class SqliteDataService : IDataService
 {
     private readonly string _dbPath;
@@ -11,6 +29,9 @@ public class SqliteDataService : IDataService
     /// <summary>Test seam: a custom step list lets tests prove that a failed
     /// migration leaves the database untouched.</summary>
     public SqliteDataService(string dbPath, IReadOnlyList<MigrationStep> migrations) { _dbPath = dbPath; _migrations = migrations; }
+
+    private int MaxKnownVersion => Math.Max(1, _migrations.Count == 0 ? 1 : _migrations.Max(m => m.Version));
+
     private SqliteConnection Open()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_dbPath)!);
@@ -19,9 +40,17 @@ public class SqliteDataService : IDataService
         using var cmd = c.CreateCommand(); cmd.CommandText = "PRAGMA foreign_keys=ON;"; cmd.ExecuteNonQuery();
         return c;
     }
+
     public async Task InitializeAsync()
     {
         await using var c = Open();
+        var version = await GetUserVersionAsync(c);
+        // Refuse a newer schema before any write: an old build must never
+        // run its CREATE/migration path against a database it cannot read.
+        if (version > MaxKnownVersion)
+            throw new InvalidDataException(
+                $"This database uses schema version {version}, but this ListPad only understands up to {MaxKnownVersion}. " +
+                "Update ListPad before opening this database. Nothing was changed.");
         await using var cmd = c.CreateCommand();
         // Base schema (the v1 shape). Schema upgrades are explicit migration
         // steps below, driven by PRAGMA user_version — never edit the base
@@ -33,7 +62,6 @@ CREATE TABLE IF NOT EXISTS ListItems(Id INTEGER PRIMARY KEY AUTOINCREMENT, ListI
 CREATE INDEX IF NOT EXISTS IX_Lists_CategoryId ON Lists(CategoryId);
 CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
         await cmd.ExecuteNonQueryAsync();
-        var version = await GetUserVersionAsync(c);
         if (version < 1) { await SetUserVersionAsync(c, 1); version = 1; }
         // Ordered migration framework: run each pending step in its own
         // transaction, together with the user_version bump. A failed step
@@ -59,19 +87,30 @@ CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
             }
         }
     }
+
     /// <summary>One safety copy of the database, written before migrations
-    /// run on an existing database. Kept next to the database; never
-    /// overwritten once written for a given source version.</summary>
+    /// run on an existing database. It is a consistent SQLite snapshot
+    /// (VACUUM INTO on a separate connection), so committed WAL content is
+    /// included — a raw file copy could silently drop it. Kept next to the
+    /// database; never overwritten once written for a given source
+    /// version.</summary>
     private void WritePreMigrationBackup(int fromVersion)
     {
         try
         {
-            if (!File.Exists(_dbPath)) return;
+            if (!File.Exists(_dbPath) || new FileInfo(_dbPath).Length == 0) return;
             var backup = _dbPath + $".pre-migration-v{fromVersion}.bak";
-            if (!File.Exists(backup)) File.Copy(_dbPath, backup);
+            if (File.Exists(backup)) return;
+            using var c = new SqliteConnection($"Data Source={_dbPath}");
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "VACUUM INTO $path;";
+            cmd.Parameters.AddWithValue("$path", backup);
+            cmd.ExecuteNonQuery();
         }
         catch { /* The backup is a safety net, not a gate: migration still runs. */ }
     }
+
     private static async Task<int> GetUserVersionAsync(SqliteConnection c)
     {
         await using var cmd = c.CreateCommand(); cmd.CommandText = "PRAGMA user_version;";
@@ -84,18 +123,102 @@ CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
     }
     private static string F(DateTime d) => d.ToString("o");
     private static DateTime P(string s) => DateTime.Parse(s, null, System.Globalization.DateTimeStyles.RoundtripKind);
-    public async Task<IReadOnlyList<PadList>> GetListsAsync(bool includeArchived=false)
+
+    // ---- Atomic write infrastructure -------------------------------------
+    // Every child helper inside the callback MUST use the connection and
+    // transaction it is handed. Calling a public CRUD method from inside
+    // would open a second connection and break the atomic guarantee.
+
+    internal async Task<T> WriteAtomicallyAsync<T>(
+        Func<SqliteConnection, SqliteTransaction, CancellationToken, Task<T>> apply,
+        CancellationToken ct = default)
     {
         await InitializeAsync();
-        var result=new List<PadList>();
-        await using var c=Open(); await using var cmd=c.CreateCommand();
+        ct.ThrowIfCancellationRequested();
+        await using var connection = Open();
+        await using var tx = connection.BeginTransaction(deferred: false);
+        var result = await apply(connection, tx, ct);
+        ct.ThrowIfCancellationRequested();
+        await tx.CommitAsync(CancellationToken.None);
+        return result; // An exception before commit disposes/rolls back the transaction.
+    }
+
+    internal Task WriteAtomicallyAsync(
+        Func<SqliteConnection, SqliteTransaction, CancellationToken, Task> apply,
+        CancellationToken ct = default) =>
+        WriteAtomicallyAsync<object?>(async (c, t, token) => { await apply(c, t, token); return null; }, ct);
+
+    private static SqliteCommand Cmd(SqliteConnection c, SqliteTransaction tx, string sql)
+    {
+        var cmd = c.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = sql;
+        return cmd;
+    }
+
+    private static async Task TouchListAsync(SqliteConnection c, SqliteTransaction tx, int listId, DateTime whenUtc)
+    {
+        await using var cmd = Cmd(c, tx, "UPDATE Lists SET ModifiedAt=$m WHERE Id=$id;");
+        cmd.Parameters.AddWithValue("$m", F(whenUtc));
+        cmd.Parameters.AddWithValue("$id", listId);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    private static async Task ReplaceTagsAsync(SqliteConnection c, SqliteTransaction tx, string table, string keyColumn, int keyId, IEnumerable<string>? tags)
+    {
+        await using var del = Cmd(c, tx, $"DELETE FROM {table} WHERE {keyColumn}=$id");
+        del.Parameters.AddWithValue("$id", keyId);
+        await del.ExecuteNonQueryAsync();
+        foreach (var tag in TagSet.Normalize(tags))
+        {
+            await using var ins = Cmd(c, tx, $"INSERT INTO {table}({keyColumn}, Tag) VALUES($id, $tag)");
+            ins.Parameters.AddWithValue("$id", keyId);
+            ins.Parameters.AddWithValue("$tag", tag);
+            await ins.ExecuteNonQueryAsync();
+        }
+    }
+
+    private static async Task<int> InsertListRowAsync(SqliteConnection c, SqliteTransaction tx, PadList list)
+    {
+        await using var cmd = Cmd(c, tx, "INSERT INTO Lists(Title,Description,CategoryId,IsPinned,IsArchived,IsHidden,CreatedAt,ModifiedAt) VALUES($t,$d,$cat,$p,$a,$h,$c,$m); SELECT last_insert_rowid();");
+        cmd.Parameters.AddWithValue("$t", list.Title);
+        cmd.Parameters.AddWithValue("$d", (object?)list.Description ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$cat", (object?)list.CategoryId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$p", list.IsPinned ? 1 : 0);
+        cmd.Parameters.AddWithValue("$a", list.IsArchived ? 1 : 0);
+        cmd.Parameters.AddWithValue("$h", list.IsHidden ? 1 : 0);
+        cmd.Parameters.AddWithValue("$c", F(list.CreatedAt));
+        cmd.Parameters.AddWithValue("$m", F(list.ModifiedAt));
+        return Convert.ToInt32(await cmd.ExecuteScalarAsync());
+    }
+
+    private static async Task<int> InsertItemRowAsync(SqliteConnection c, SqliteTransaction tx, ListItem item)
+    {
+        await using var cmd = Cmd(c, tx, "INSERT INTO ListItems(ListId,Text,IsChecked,SortOrder,DueDate,Priority) VALUES($l,$t,$ch,$s,$d,$p); SELECT last_insert_rowid();");
+        cmd.Parameters.AddWithValue("$l", item.ListId);
+        cmd.Parameters.AddWithValue("$t", item.Text);
+        cmd.Parameters.AddWithValue("$ch", item.IsChecked ? 1 : 0);
+        cmd.Parameters.AddWithValue("$s", item.SortOrder);
+        cmd.Parameters.AddWithValue("$d", item.DueDate.HasValue ? (object)F(item.DueDate.Value) : DBNull.Value);
+        cmd.Parameters.AddWithValue("$p", (int)item.Priority);
+        return Convert.ToInt32(await cmd.ExecuteScalarAsync());
+    }
+
+    // ---- Reads ------------------------------------------------------------
+
+    public async Task<IReadOnlyList<PadList>> GetListsAsync(bool includeArchived = false)
+    {
+        await InitializeAsync();
+        var result = new List<PadList>();
+        await using var c = Open(); await using var cmd = c.CreateCommand();
         cmd.CommandText = "SELECT Id,Title,Description,CategoryId,IsPinned,IsArchived,CreatedAt,ModifiedAt,IsHidden FROM Lists" + (includeArchived ? "" : " WHERE IsArchived=0");
-        await using var r=await cmd.ExecuteReaderAsync();
-        while(await r.ReadAsync()) result.Add(new PadList{Id=r.GetInt32(0),Title=r.GetString(1),Description=r.IsDBNull(2)?null:r.GetString(2),CategoryId=r.IsDBNull(3)?null:r.GetInt32(3),IsPinned=r.GetInt32(4)==1,IsArchived=r.GetInt32(5)==1,CreatedAt=P(r.GetString(6)),ModifiedAt=P(r.GetString(7)),IsHidden=r.GetInt32(8)==1});
-        foreach(var l in result) l.Items=(await GetItemsAsync(l.Id)).ToList();
+        await using var r = await cmd.ExecuteReaderAsync();
+        while (await r.ReadAsync()) result.Add(new PadList { Id = r.GetInt32(0), Title = r.GetString(1), Description = r.IsDBNull(2) ? null : r.GetString(2), CategoryId = r.IsDBNull(3) ? null : r.GetInt32(3), IsPinned = r.GetInt32(4) == 1, IsArchived = r.GetInt32(5) == 1, CreatedAt = P(r.GetString(6)), ModifiedAt = P(r.GetString(7)), IsHidden = r.GetInt32(8) == 1 });
+        foreach (var l in result) l.Items = (await GetItemsAsync(l.Id)).ToList();
         await AttachTagsAsync(result);
         return ListQuery.Sort(result).ToList();
     }
+
     /// <summary>Loads list and item tags (schema v3 tables) onto already
     /// loaded lists. Tag tables are small by design, so tags load in two
     /// queries and join in memory.</summary>
@@ -127,61 +250,132 @@ CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
             lists.SelectMany(l => l.Items).First(i => i.Id == id).Tags.Add(r2.GetString(1));
         }
     }
-    private static async Task ReplaceTagsAsync(SqliteConnection c, string table, string keyColumn, int keyId, IEnumerable<string>? tags)
-    {
-        await using var del = c.CreateCommand();
-        del.CommandText = $"DELETE FROM {table} WHERE {keyColumn}=$id";
-        del.Parameters.AddWithValue("$id", keyId);
-        await del.ExecuteNonQueryAsync();
-        foreach (var tag in TagSet.Normalize(tags))
-        {
-            await using var ins = c.CreateCommand();
-            ins.CommandText = $"INSERT INTO {table}({keyColumn}, Tag) VALUES($id, $tag)";
-            ins.Parameters.AddWithValue("$id", keyId);
-            ins.Parameters.AddWithValue("$tag", tag);
-            await ins.ExecuteNonQueryAsync();
-        }
-    }
-    public async Task<PadList?> GetListWithItemsAsync(int id){ var all=await GetListsAsync(true); return all.FirstOrDefault(x=>x.Id==id); }
-    public async Task<PadList> SaveListAsync(PadList list)
-    {
-        await InitializeAsync(); list.Title=ListQuery.NormalizeTitle(list.Title); list.ModifiedAt=DateTime.UtcNow;
-        await using var c=Open(); await using var cmd=c.CreateCommand();
-        if(list.Id==0){ cmd.CommandText="INSERT INTO Lists(Title,Description,CategoryId,IsPinned,IsArchived,IsHidden,CreatedAt,ModifiedAt) VALUES($t,$d,$cat,$p,$a,$h,$c,$m); SELECT last_insert_rowid();"; }
-        else { cmd.CommandText="UPDATE Lists SET Title=$t,Description=$d,CategoryId=$cat,IsPinned=$p,IsArchived=$a,IsHidden=$h,ModifiedAt=$m WHERE Id=$id; SELECT $id;"; cmd.Parameters.AddWithValue("$id",list.Id); }
-        cmd.Parameters.AddWithValue("$t",list.Title); cmd.Parameters.AddWithValue("$d",(object?)list.Description??DBNull.Value); cmd.Parameters.AddWithValue("$cat",(object?)list.CategoryId??DBNull.Value); cmd.Parameters.AddWithValue("$p",list.IsPinned?1:0); cmd.Parameters.AddWithValue("$a",list.IsArchived?1:0); cmd.Parameters.AddWithValue("$h",list.IsHidden?1:0); cmd.Parameters.AddWithValue("$c",F(list.CreatedAt)); cmd.Parameters.AddWithValue("$m",F(list.ModifiedAt));
-        list.Id=Convert.ToInt32(await cmd.ExecuteScalarAsync());
-        list.Tags = TagSet.Normalize(list.Tags);
-        await ReplaceTagsAsync(c, "ListTags", "ListId", list.Id, list.Tags);
-        return list;
-    }
-    public async Task DeleteListAsync(int id){ await InitializeAsync(); await using var c=Open(); await using var cmd=c.CreateCommand(); cmd.CommandText="DELETE FROM ListItems WHERE ListId=$id; DELETE FROM Lists WHERE Id=$id;"; cmd.Parameters.AddWithValue("$id",id); await cmd.ExecuteNonQueryAsync(); }
-    public async Task ArchiveListAsync(int id,bool archived=true){ var l=await GetListWithItemsAsync(id); if(l==null) return; l.IsArchived=archived; await SaveListAsync(l); }
-    public async Task HideListAsync(int id,bool hidden=true){ var l=await GetListWithItemsAsync(id); if(l==null) return; l.IsHidden=hidden; await SaveListAsync(l); }
+
+    public async Task<PadList?> GetListWithItemsAsync(int id) { var all = await GetListsAsync(true); return all.FirstOrDefault(x => x.Id == id); }
+
     public async Task<IReadOnlyList<ListItem>> GetItemsAsync(int listId)
     {
-        await InitializeAsync(); var result=new List<ListItem>(); await using var c=Open(); await using var cmd=c.CreateCommand(); cmd.CommandText="SELECT * FROM ListItems WHERE ListId=$id ORDER BY SortOrder"; cmd.Parameters.AddWithValue("$id",listId);
-        await using var r=await cmd.ExecuteReaderAsync(); while(await r.ReadAsync()) result.Add(new ListItem{Id=r.GetInt32(0),ListId=r.GetInt32(1),Text=r.GetString(2),IsChecked=r.GetInt32(3)==1,SortOrder=r.GetInt32(4),DueDate=r.IsDBNull(5)?null:P(r.GetString(5)),Priority=(Priority)r.GetInt32(6)}); return result;
+        await InitializeAsync(); var result = new List<ListItem>(); await using var c = Open(); await using var cmd = c.CreateCommand(); cmd.CommandText = "SELECT Id,ListId,Text,IsChecked,SortOrder,DueDate,Priority FROM ListItems WHERE ListId=$id ORDER BY SortOrder"; cmd.Parameters.AddWithValue("$id", listId);
+        await using var r = await cmd.ExecuteReaderAsync(); while (await r.ReadAsync()) result.Add(new ListItem { Id = r.GetInt32(0), ListId = r.GetInt32(1), Text = r.GetString(2), IsChecked = r.GetInt32(3) == 1, SortOrder = r.GetInt32(4), DueDate = r.IsDBNull(5) ? null : P(r.GetString(5)), Priority = (Priority)r.GetInt32(6) }); return result;
     }
+
+    // ---- Writes (all multi-write paths are atomic) ------------------------
+
+    public async Task<PadList> SaveListAsync(PadList list)
+    {
+        list.Title = ListQuery.NormalizeTitle(list.Title);
+        list.ModifiedAt = DateTime.UtcNow;
+        list.Tags = TagSet.Normalize(list.Tags);
+        await WriteAtomicallyAsync(async (c, tx, ct) =>
+        {
+            if (list.Id == 0)
+            {
+                list.Id = await InsertListRowAsync(c, tx, list);
+            }
+            else
+            {
+                await using var cmd = Cmd(c, tx, "UPDATE Lists SET Title=$t,Description=$d,CategoryId=$cat,IsPinned=$p,IsArchived=$a,IsHidden=$h,ModifiedAt=$m WHERE Id=$id;");
+                cmd.Parameters.AddWithValue("$id", list.Id);
+                cmd.Parameters.AddWithValue("$t", list.Title); cmd.Parameters.AddWithValue("$d", (object?)list.Description ?? DBNull.Value); cmd.Parameters.AddWithValue("$cat", (object?)list.CategoryId ?? DBNull.Value); cmd.Parameters.AddWithValue("$p", list.IsPinned ? 1 : 0); cmd.Parameters.AddWithValue("$a", list.IsArchived ? 1 : 0); cmd.Parameters.AddWithValue("$h", list.IsHidden ? 1 : 0); cmd.Parameters.AddWithValue("$m", F(list.ModifiedAt));
+                await cmd.ExecuteNonQueryAsync();
+            }
+            await ReplaceTagsAsync(c, tx, "ListTags", "ListId", list.Id, list.Tags);
+        });
+        return list;
+    }
+
+    public async Task DeleteListAsync(int id) => await WriteAtomicallyAsync(async (c, tx, ct) =>
+    {
+        await using var cmd = Cmd(c, tx, "DELETE FROM ListItems WHERE ListId=$id; DELETE FROM Lists WHERE Id=$id;");
+        cmd.Parameters.AddWithValue("$id", id);
+        await cmd.ExecuteNonQueryAsync();
+    });
+
+    public async Task ArchiveListAsync(int id, bool archived = true) { var l = await GetListWithItemsAsync(id); if (l == null) return; l.IsArchived = archived; await SaveListAsync(l); }
+    public async Task HideListAsync(int id, bool hidden = true) { var l = await GetListWithItemsAsync(id); if (l == null) return; l.IsHidden = hidden; await SaveListAsync(l); }
+
     public async Task<ListItem> SaveItemAsync(ListItem item)
     {
-        await InitializeAsync(); if(string.IsNullOrWhiteSpace(item.Text)) throw new ArgumentException("Item text must not be empty."); item.Text=item.Text.Trim();
-        await using var c=Open(); await using var cmd=c.CreateCommand();
-        if(item.Id==0){ cmd.CommandText="INSERT INTO ListItems(ListId,Text,IsChecked,SortOrder,DueDate,Priority) VALUES($l,$t,$ch,$s,$d,$p); SELECT last_insert_rowid();"; }
-        else { cmd.CommandText="UPDATE ListItems SET Text=$t,IsChecked=$ch,SortOrder=$s,DueDate=$d,Priority=$p WHERE Id=$id; SELECT $id;"; cmd.Parameters.AddWithValue("$id",item.Id); }
-        cmd.Parameters.AddWithValue("$l",item.ListId); cmd.Parameters.AddWithValue("$t",item.Text); cmd.Parameters.AddWithValue("$ch",item.IsChecked?1:0); cmd.Parameters.AddWithValue("$s",item.SortOrder); cmd.Parameters.AddWithValue("$d",item.DueDate.HasValue?(object)F(item.DueDate.Value):DBNull.Value); cmd.Parameters.AddWithValue("$p",(int)item.Priority);
-        item.Id=Convert.ToInt32(await cmd.ExecuteScalarAsync());
+        if (string.IsNullOrWhiteSpace(item.Text)) throw new ArgumentException("Item text must not be empty.");
+        item.Text = item.Text.Trim();
         item.Tags = TagSet.Normalize(item.Tags);
-        await ReplaceTagsAsync(c, "ItemTags", "ItemId", item.Id, item.Tags);
+        var now = DateTime.UtcNow;
+        await WriteAtomicallyAsync(async (c, tx, ct) =>
+        {
+            if (item.Id == 0)
+            {
+                item.Id = await InsertItemRowAsync(c, tx, item);
+            }
+            else
+            {
+                await using var cmd = Cmd(c, tx, "UPDATE ListItems SET Text=$t,IsChecked=$ch,SortOrder=$s,DueDate=$d,Priority=$p WHERE Id=$id;");
+                cmd.Parameters.AddWithValue("$id", item.Id);
+                cmd.Parameters.AddWithValue("$t", item.Text); cmd.Parameters.AddWithValue("$ch", item.IsChecked ? 1 : 0); cmd.Parameters.AddWithValue("$s", item.SortOrder); cmd.Parameters.AddWithValue("$d", item.DueDate.HasValue ? (object)F(item.DueDate.Value) : DBNull.Value); cmd.Parameters.AddWithValue("$p", (int)item.Priority);
+                await cmd.ExecuteNonQueryAsync();
+            }
+            await ReplaceTagsAsync(c, tx, "ItemTags", "ItemId", item.Id, item.Tags);
+            // Edited-today truth: an item write is a list edit. Same tx.
+            await TouchListAsync(c, tx, item.ListId, now);
+        });
         return item;
     }
-    public async Task DeleteItemAsync(int id){ await InitializeAsync(); await using var c=Open(); await using var cmd=c.CreateCommand(); cmd.CommandText="DELETE FROM ListItems WHERE Id=$id"; cmd.Parameters.AddWithValue("$id",id); await cmd.ExecuteNonQueryAsync(); }
-    public async Task ReorderItemsAsync(int listId, IReadOnlyList<int> orderedItemIds){ var items=(await GetItemsAsync(listId)).ToList(); for(int i=0;i<orderedItemIds.Count;i++){ var it=items.FirstOrDefault(x=>x.Id==orderedItemIds[i]); if(it!=null){ it.SortOrder=i; await SaveItemAsync(it);} } }
-    public async Task<IReadOnlyList<Category>> GetCategoriesAsync(){ await InitializeAsync(); var result=new List<Category>(); await using var c=Open(); await using var cmd=c.CreateCommand(); cmd.CommandText="SELECT * FROM Categories ORDER BY Name"; await using var r=await cmd.ExecuteReaderAsync(); while(await r.ReadAsync()) result.Add(new Category{Id=r.GetInt32(0),Name=r.GetString(1),ColorHex=r.GetString(2)}); return result; }
-    public async Task<Category> SaveCategoryAsync(Category category){ await InitializeAsync(); if(string.IsNullOrWhiteSpace(category.Name)) throw new ArgumentException("Category name must not be empty."); category.Name=category.Name.Trim(); if(string.IsNullOrWhiteSpace(category.ColorHex)) category.ColorHex="#DC2645"; await using var c=Open(); await using var cmd=c.CreateCommand(); if(category.Id==0){ cmd.CommandText="INSERT INTO Categories(Name,ColorHex) VALUES($n,$c); SELECT last_insert_rowid();"; } else { cmd.CommandText="UPDATE Categories SET Name=$n,ColorHex=$c WHERE Id=$id; SELECT $id;"; cmd.Parameters.AddWithValue("$id",category.Id);} cmd.Parameters.AddWithValue("$n",category.Name); cmd.Parameters.AddWithValue("$c",category.ColorHex); category.Id=Convert.ToInt32(await cmd.ExecuteScalarAsync()); return category; }
-    public async Task DeleteCategoryAsync(int id){ await InitializeAsync(); await using var c=Open(); await using var cmd=c.CreateCommand(); cmd.CommandText="UPDATE Lists SET CategoryId=NULL WHERE CategoryId=$id; DELETE FROM Categories WHERE Id=$id;"; cmd.Parameters.AddWithValue("$id",id); await cmd.ExecuteNonQueryAsync(); }
-    public async Task<IReadOnlyList<PadList>> SearchListsAsync(string query){ var all=await GetListsAsync(true); foreach(var l in all) l.Items=(await GetItemsAsync(l.Id)).ToList(); return ListQuery.Search(all,query).ToList(); }
-    private static readonly System.Text.Json.JsonSerializerOptions TemplateJson = new() { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase };
+
+    public async Task DeleteItemAsync(int id)
+    {
+        await InitializeAsync();
+        int? listId = null;
+        await using (var c0 = Open())
+        {
+            await using var q = c0.CreateCommand();
+            q.CommandText = "SELECT ListId FROM ListItems WHERE Id=$id;";
+            q.Parameters.AddWithValue("$id", id);
+            var v = await q.ExecuteScalarAsync();
+            if (v != null && v != DBNull.Value) listId = Convert.ToInt32(v);
+        }
+        if (listId == null) return;
+        var now = DateTime.UtcNow;
+        var owner = listId.Value;
+        await WriteAtomicallyAsync(async (c, tx, ct) =>
+        {
+            await using var cmd = Cmd(c, tx, "DELETE FROM ListItems WHERE Id=$id");
+            cmd.Parameters.AddWithValue("$id", id);
+            await cmd.ExecuteNonQueryAsync();
+            await TouchListAsync(c, tx, owner, now);
+        });
+    }
+
+    public async Task ReorderItemsAsync(int listId, IReadOnlyList<int> orderedItemIds)
+    {
+        var now = DateTime.UtcNow;
+        await WriteAtomicallyAsync(async (c, tx, ct) =>
+        {
+            for (int i = 0; i < orderedItemIds.Count; i++)
+            {
+                await using var cmd = Cmd(c, tx, "UPDATE ListItems SET SortOrder=$s WHERE Id=$id AND ListId=$l;");
+                cmd.Parameters.AddWithValue("$s", i);
+                cmd.Parameters.AddWithValue("$id", orderedItemIds[i]);
+                cmd.Parameters.AddWithValue("$l", listId);
+                await cmd.ExecuteNonQueryAsync();
+            }
+            await TouchListAsync(c, tx, listId, now);
+        });
+    }
+
+    public async Task<IReadOnlyList<Category>> GetCategoriesAsync() { await InitializeAsync(); var result = new List<Category>(); await using var c = Open(); await using var cmd = c.CreateCommand(); cmd.CommandText = "SELECT * FROM Categories ORDER BY Name"; await using var r = await cmd.ExecuteReaderAsync(); while (await r.ReadAsync()) result.Add(new Category { Id = r.GetInt32(0), Name = r.GetString(1), ColorHex = r.GetString(2) }); return result; }
+    public async Task<Category> SaveCategoryAsync(Category category) { await InitializeAsync(); if (string.IsNullOrWhiteSpace(category.Name)) throw new ArgumentException("Category name must not be empty."); category.Name = category.Name.Trim(); if (string.IsNullOrWhiteSpace(category.ColorHex)) category.ColorHex = "#DC2645"; await using var c = Open(); await using var cmd = c.CreateCommand(); if (category.Id == 0) { cmd.CommandText = "INSERT INTO Categories(Name,ColorHex) VALUES($n,$c); SELECT last_insert_rowid();"; } else { cmd.CommandText = "UPDATE Categories SET Name=$n,ColorHex=$c WHERE Id=$id; SELECT $id;"; cmd.Parameters.AddWithValue("$id", category.Id); } cmd.Parameters.AddWithValue("$n", category.Name); cmd.Parameters.AddWithValue("$c", category.ColorHex); category.Id = Convert.ToInt32(await cmd.ExecuteScalarAsync()); return category; }
+
+    public async Task DeleteCategoryAsync(int id) => await WriteAtomicallyAsync(async (c, tx, ct) =>
+    {
+        await using var cmd = Cmd(c, tx, "UPDATE Lists SET CategoryId=NULL WHERE CategoryId=$id; DELETE FROM Categories WHERE Id=$id;");
+        cmd.Parameters.AddWithValue("$id", id);
+        await cmd.ExecuteNonQueryAsync();
+    });
+
+    public async Task<IReadOnlyList<PadList>> SearchListsAsync(string query) { var all = await GetListsAsync(true); return ListQuery.Search(all, query).ToList(); }
+
+    // ---- Templates ----------------------------------------------------------
+
+    private static readonly JsonSerializerOptions TemplateJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     public async Task<IReadOnlyList<ListTemplate>> GetTemplatesAsync()
     {
         await InitializeAsync(); var result = new List<ListTemplate>();
@@ -190,7 +384,7 @@ CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
         await using var r = await cmd.ExecuteReaderAsync();
         while (await r.ReadAsync())
         {
-            var t = System.Text.Json.JsonSerializer.Deserialize<ListTemplate>(r.GetString(3), TemplateJson) ?? new ListTemplate();
+            var t = JsonSerializer.Deserialize<ListTemplate>(r.GetString(3), TemplateJson) ?? new ListTemplate();
             t.Id = r.GetInt32(0); t.Name = r.GetString(1); t.CreatedAt = P(r.GetString(2));
             t.Tags = TagSet.Normalize(t.Tags);
             foreach (var i in t.Items) i.Tags = TagSet.Normalize(i.Tags);
@@ -205,7 +399,7 @@ CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
         template.Name = template.Name.Trim();
         template.Tags = TagSet.Normalize(template.Tags);
         foreach (var i in template.Items) i.Tags = TagSet.Normalize(i.Tags);
-        var payload = System.Text.Json.JsonSerializer.Serialize(template, TemplateJson);
+        var payload = JsonSerializer.Serialize(template, TemplateJson);
         await using var c = Open(); await using var cmd = c.CreateCommand();
         if (template.Id == 0) { cmd.CommandText = "INSERT INTO Templates(Name,CreatedAt,Payload) VALUES($n,$c,$p); SELECT last_insert_rowid();"; }
         else { cmd.CommandText = "UPDATE Templates SET Name=$n,Payload=$p WHERE Id=$id; SELECT $id;"; cmd.Parameters.AddWithValue("$id", template.Id); }
@@ -213,7 +407,130 @@ CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
         template.Id = Convert.ToInt32(await cmd.ExecuteScalarAsync());
         return template;
     }
-    public async Task DeleteTemplateAsync(int id){ await InitializeAsync(); await using var c=Open(); await using var cmd=c.CreateCommand(); cmd.CommandText="DELETE FROM Templates WHERE Id=$id"; cmd.Parameters.AddWithValue("$id",id); await cmd.ExecuteNonQueryAsync(); }
-    public async Task ExportAsync(string dest){ await InitializeAsync(); File.Copy(_dbPath, dest, true); }
-    public async Task ImportAsync(string src){ if(!File.Exists(src)) throw new FileNotFoundException(src); Directory.CreateDirectory(Path.GetDirectoryName(_dbPath)!); File.Copy(src,_dbPath,true); await InitializeAsync(); }
+    public async Task DeleteTemplateAsync(int id) { await InitializeAsync(); await using var c = Open(); await using var cmd = c.CreateCommand(); cmd.CommandText = "DELETE FROM Templates WHERE Id=$id"; cmd.Parameters.AddWithValue("$id", id); await cmd.ExecuteNonQueryAsync(); }
+
+    // ---- Whole-collection replace (backup restore) -------------------------
+    // One connection, one transaction, timestamps preserved exactly. The
+    // snapshot is fully validated by BackupService before this runs; a
+    // failure here still rolls everything back.
+
+    public async Task ReplaceAllAsync(BackupSnapshot snapshot, CancellationToken ct = default)
+    {
+        await WriteAtomicallyAsync(async (c, tx, token) =>
+        {
+            await using (var wipe = Cmd(c, tx, "DELETE FROM ItemTags; DELETE FROM ListTags; DELETE FROM ListItems; DELETE FROM Templates; DELETE FROM Lists; DELETE FROM Categories;"))
+                await wipe.ExecuteNonQueryAsync();
+
+            var categoryIds = new Dictionary<int, int>();
+            foreach (var cat in snapshot.Categories)
+            {
+                await using var cmd = Cmd(c, tx, "INSERT INTO Categories(Name,ColorHex) VALUES($n,$c); SELECT last_insert_rowid();");
+                cmd.Parameters.AddWithValue("$n", cat.Name);
+                cmd.Parameters.AddWithValue("$c", cat.ColorHex);
+                categoryIds[cat.Id] = Convert.ToInt32(await cmd.ExecuteScalarAsync());
+            }
+            foreach (var list in snapshot.Lists)
+            {
+                var copy = new PadList
+                {
+                    Title = list.Title,
+                    Description = list.Description,
+                    CategoryId = list.CategoryId.HasValue && categoryIds.TryGetValue(list.CategoryId.Value, out var mapped) ? mapped : null,
+                    IsPinned = list.IsPinned,
+                    IsArchived = list.IsArchived,
+                    IsHidden = list.IsHidden,
+                    CreatedAt = list.CreatedAt,
+                    ModifiedAt = list.ModifiedAt,
+                };
+                var newListId = await InsertListRowAsync(c, tx, copy);
+                await ReplaceTagsAsync(c, tx, "ListTags", "ListId", newListId, list.Tags);
+                foreach (var item in list.Items.OrderBy(i => i.SortOrder))
+                {
+                    var row = new ListItem { ListId = newListId, Text = item.Text, IsChecked = item.IsChecked, SortOrder = item.SortOrder, DueDate = item.DueDate, Priority = item.Priority };
+                    var newItemId = await InsertItemRowAsync(c, tx, row);
+                    await ReplaceTagsAsync(c, tx, "ItemTags", "ItemId", newItemId, item.Tags);
+                }
+            }
+            foreach (var t in snapshot.Templates)
+            {
+                var payload = JsonSerializer.Serialize(t, TemplateJson);
+                await using var cmd = Cmd(c, tx, "INSERT INTO Templates(Name,CreatedAt,Payload) VALUES($n,$c,$p);");
+                cmd.Parameters.AddWithValue("$n", t.Name);
+                cmd.Parameters.AddWithValue("$c", F(t.CreatedAt));
+                cmd.Parameters.AddWithValue("$p", payload);
+                await cmd.ExecuteNonQueryAsync();
+            }
+        }, ct);
+    }
+
+    // ---- Raw database export / import --------------------------------------
+    // Export is a consistent snapshot (VACUUM INTO a sibling temp file,
+    // then a move into place). Import validates a staged copy before it
+    // may replace the live database; a foreign or newer file is refused
+    // before current data changes.
+
+    public async Task ExportAsync(string dest)
+    {
+        await InitializeAsync();
+        var full = Path.GetFullPath(dest);
+        var dir = Path.GetDirectoryName(full)!;
+        Directory.CreateDirectory(dir);
+        var temp = Path.Combine(dir, Path.GetFileName(full) + ".tmp-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            await using var c = Open();
+            await using var cmd = c.CreateCommand();
+            cmd.CommandText = "VACUUM INTO $path;";
+            cmd.Parameters.AddWithValue("$path", temp);
+            await cmd.ExecuteNonQueryAsync();
+            File.Move(temp, full, overwrite: true);
+        }
+        finally { try { if (File.Exists(temp)) File.Delete(temp); } catch { } }
+    }
+
+    public async Task ImportAsync(string src)
+    {
+        if (!File.Exists(src)) throw new FileNotFoundException(src);
+        ValidateDatabaseFile(src);
+        Directory.CreateDirectory(Path.GetDirectoryName(_dbPath)!);
+        var staged = _dbPath + ".importing";
+        File.Copy(src, staged, overwrite: true);
+        try
+        {
+            SqliteConnection.ClearAllPools();
+            foreach (var sidecar in new[] { _dbPath + "-wal", _dbPath + "-shm" })
+                try { if (File.Exists(sidecar)) File.Delete(sidecar); } catch { }
+            File.Move(staged, _dbPath, overwrite: true);
+        }
+        finally { try { if (File.Exists(staged)) File.Delete(staged); } catch { } }
+        await InitializeAsync();
+    }
+
+    /// <summary>Opens a candidate database read-only and proves it is a
+    /// ListPad database this build can read: integrity OK, the core tables
+    /// present, and a schema version no newer than this build.</summary>
+    internal void ValidateDatabaseFile(string path)
+    {
+        try
+        {
+            using var c = new SqliteConnection($"Data Source={path};Mode=ReadOnly");
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "PRAGMA integrity_check;";
+            if (!string.Equals(Convert.ToString(cmd.ExecuteScalar()), "ok", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The file is not a sound SQLite database.");
+            cmd.CommandText = "PRAGMA user_version;";
+            var version = Convert.ToInt32(cmd.ExecuteScalar());
+            if (version > MaxKnownVersion)
+                throw new InvalidDataException($"The file uses database schema version {version}, which is newer than this ListPad understands ({MaxKnownVersion}). It was not imported.");
+            cmd.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('Categories','Lists','ListItems');";
+            if (Convert.ToInt32(cmd.ExecuteScalar()) != 3)
+                throw new InvalidDataException("The file is not a ListPad database: its core tables are missing.");
+        }
+        catch (InvalidDataException) { throw; }
+        catch (Exception ex) when (ex is SqliteException or IOException or InvalidOperationException)
+        {
+            throw new InvalidDataException("The file is not a readable ListPad database.", ex);
+        }
+    }
 }

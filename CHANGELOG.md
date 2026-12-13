@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- Move to .NET 10 LTS. The app still ships as one self-contained Windows file.
+- Make every save atomic. A failed write can no longer leave half a list, half a restore, or half a paste behind.
+- Fix restore. It now runs as one change and keeps the backup's own dates.
+- Keep old backups working. Backups from the first backup format and the current format both verify and restore. A changed backup is still refused.
+- Refuse a database from a newer ListPad. The app says why and changes nothing.
+- Make the safety copy before a database upgrade a true snapshot. No saved change can be lost from the copy.
+- Check a database file before import. A foreign or newer file is refused before your data changes.
+- Write backups safely. A new backup is checked on disk before it counts, and it never deletes an old backup to take its place.
+- Fix the Delete key. It now deletes a list only when focus is on the list cards. It never deletes while you type in a box or use a drop-down.
+
 ## [0.2.1] - 2026-12-13
 
 - Fix the New Category dialog. It now shows its Create and Cancel buttons at any screen scale. Create stays off while the name is empty. Enter confirms. Esc cancels.

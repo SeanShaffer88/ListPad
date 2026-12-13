@@ -5,7 +5,21 @@ public partial class MainWindow : Window
 {
     private MainViewModel Vm => (MainViewModel)DataContext;
     private Point _dragStart;
-    public MainWindow(){ InitializeComponent(); DataContext=new MainViewModel(App.DataService); Vm.CategoryCreationRequested+=async()=>{ var c=DialogService.PromptCategory(this); if(c!=null) await Vm.AddCategoryAsync(c); }; Vm.PropertyChanged+=(_,e)=>{ if(e.PropertyName==nameof(MainViewModel.IsGridView)){ ApplyViewMode(); App.Settings.IsGridView=Vm.IsGridView; } if(e.PropertyName==nameof(MainViewModel.ShowHidden)) App.Settings.ShowHidden=Vm.ShowHidden; if(e.PropertyName==nameof(MainViewModel.IsReadMode)||e.PropertyName==nameof(MainViewModel.SelectedList)) UpdateDetailMode(); if(e.PropertyName==nameof(MainViewModel.SelectedList) && Vm.SelectedList!=null) Vm.SelectedList.PropertyChanged+=(_,pe)=>{ if(pe.PropertyName==nameof(ListViewModel.TagsText)) Vm.RefreshTags(); }; }; Loaded+=async(_,_)=>{ await Vm.LoadAsync(); Vm.IsGridView=App.Settings.IsGridView; Vm.ShowHidden=App.Settings.ShowHidden; ApplyViewMode(); await RunAutoBackupAsync(); }; PreviewKeyDown+=OnPreviewKeyDown; }
+    // The selection whose TagsText we watch for the sidebar tag refresh.
+    // The old code subscribed on every selection change and never
+    // detached, so handlers stacked up on previously selected lists.
+    private ListViewModel? _watchedList;
+    private void WatchSelectedList(ListViewModel? list)
+    {
+        if (_watchedList != null) _watchedList.PropertyChanged -= OnWatchedListChanged;
+        _watchedList = list;
+        if (_watchedList != null) _watchedList.PropertyChanged += OnWatchedListChanged;
+    }
+    private void OnWatchedListChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs pe)
+    {
+        if (pe.PropertyName == nameof(ListViewModel.TagsText)) Vm.RefreshTags();
+    }
+    public MainWindow(){ InitializeComponent(); DataContext=new MainViewModel(App.DataService); Vm.CategoryCreationRequested+=async()=>{ var c=DialogService.PromptCategory(this); if(c!=null) await Vm.AddCategoryAsync(c); }; Vm.PropertyChanged+=(_,e)=>{ if(e.PropertyName==nameof(MainViewModel.IsGridView)){ ApplyViewMode(); App.Settings.IsGridView=Vm.IsGridView; } if(e.PropertyName==nameof(MainViewModel.ShowHidden)) App.Settings.ShowHidden=Vm.ShowHidden; if(e.PropertyName==nameof(MainViewModel.IsReadMode)||e.PropertyName==nameof(MainViewModel.SelectedList)) UpdateDetailMode(); if(e.PropertyName==nameof(MainViewModel.SelectedList)) WatchSelectedList(Vm.SelectedList); }; Loaded+=async(_,_)=>{ await Vm.LoadAsync(); Vm.IsGridView=App.Settings.IsGridView; Vm.ShowHidden=App.Settings.ShowHidden; ApplyViewMode(); await RunAutoBackupAsync(); }; PreviewKeyDown+=OnPreviewKeyDown; }
     // Automatic daily backup: silent when it runs; the Settings dialog
     // shows the last run time. A failure is logged, never blocking startup.
     private async Task RunAutoBackupAsync(){ try{ var path=await new ListPad.Core.Services.AutoBackupService(App.DataService).RunIfDueAsync(App.Settings, DateTime.UtcNow); if(path!=null){ App.Settings.Save(AppSettings.DefaultPath()); App.LogStartup("auto backup written: "+System.IO.Path.GetFileName(path)); } }catch(Exception ex){ App.LogStartup("auto backup failed: "+ex.Message); } }
@@ -17,7 +31,26 @@ public partial class MainWindow : Window
     // View-only: List view stacks cards full-width; Grid view uses a WrapPanel
     // with a fixed item width so cards land in two columns in the middle pane.
     private void ApplyViewMode(){ if(Vm.IsGridView){ var f=new System.Windows.FrameworkElementFactory(typeof(System.Windows.Controls.WrapPanel)); f.SetValue(System.Windows.Controls.WrapPanel.ItemWidthProperty, 174.0); ListsBox.ItemsPanel=new System.Windows.Controls.ItemsPanelTemplate(f); } else { ListsBox.ItemsPanel=new System.Windows.Controls.ItemsPanelTemplate(new System.Windows.FrameworkElementFactory(typeof(System.Windows.Controls.StackPanel))); } }
-    private async void OnPreviewKeyDown(object s, KeyEventArgs e){ if(e.Key==Key.F && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)){ SearchBox.Focus(); SearchBox.SelectAll(); e.Handled=true; } if(Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && (e.Key==Key.Up||e.Key==Key.Down) && ItemsBox.SelectedItem is ListItemViewModel item && Vm.SelectedList!=null){ await Vm.MoveSelectedItemAsync(item, e.Key==Key.Up?-1:1); ItemsBox.SelectedItem=item; e.Handled=true; } if(e.Key==Key.Delete && Vm.SelectedList!=null && !SearchBox.IsFocused){ if(DialogService.Confirm("Delete selected list?")) _=Vm.DeleteSelectedAsync(); e.Handled=true; } }
+    private async void OnPreviewKeyDown(object s, KeyEventArgs e){ if(e.Key==Key.F && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)){ SearchBox.Focus(); SearchBox.SelectAll(); e.Handled=true; } if(Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && (e.Key==Key.Up||e.Key==Key.Down) && ItemsBox.SelectedItem is ListItemViewModel item && Vm.SelectedList!=null){ await Vm.MoveSelectedItemAsync(item, e.Key==Key.Up?-1:1); ItemsBox.SelectedItem=item; e.Handled=true; } if(e.Key==Key.Delete && Vm.SelectedList!=null && FocusIsInCardShelf()){ if(DialogService.Confirm("Delete selected list?")) _=Vm.DeleteSelectedAsync(); e.Handled=true; } }
+    // Delete may act on a list only when focus sits inside the card shelf
+    // (the ListsBox) and NOT inside any editor: a text box, combo box,
+    // date picker, password box, or rich text box anywhere in the focus
+    // chain wins, and the key keeps its normal editing meaning there.
+    private bool FocusIsInCardShelf()
+    {
+        var el = Keyboard.FocusedElement as DependencyObject;
+        var inShelf = false;
+        while (el != null)
+        {
+            if (el is System.Windows.Controls.TextBox || el is System.Windows.Controls.ComboBox ||
+                el is System.Windows.Controls.DatePicker || el is System.Windows.Controls.PasswordBox ||
+                el is System.Windows.Controls.RichTextBox)
+                return false;
+            if (el == ListsBox) inShelf = true;
+            el = System.Windows.Media.VisualTreeHelper.GetParent(el) ?? (el as FrameworkElement)?.Parent;
+        }
+        return inShelf;
+    }
     private void SearchBox_KeyDown(object s, KeyEventArgs e){ if(e.Key==Key.Enter) Vm.ApplyFilter(); }
     private void AddItem_KeyDown(object s, KeyEventArgs e){ if(e.Key==Key.Enter && Vm.SelectedList!=null) _=Vm.SelectedList.AddItemAsync(); }
     private void FilterAll_Click(object s,RoutedEventArgs e)=>Vm.SetFilter("All");
