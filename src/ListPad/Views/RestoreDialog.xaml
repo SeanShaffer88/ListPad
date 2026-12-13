@@ -1,0 +1,19 @@
+<Window x:Class="ListPad.Views.RestoreDialog" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Restore backup" Width="520" SizeToContent="Height" WindowStartupLocation="CenterOwner" Background="{DynamicResource WindowBackgroundBrush}">
+ <!-- Safe restore: the dialog shows what the backup holds BEFORE any
+      change. Restore as a copy is the safe default path; Replace
+      everything needs its own confirmation in the window, and Cancel
+      is the default button, so Enter changes nothing. -->
+ <StackPanel Margin="16">
+  <TextBlock x:Name="FileText" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" TextWrapping="Wrap"/>
+  <TextBlock x:Name="MetaText" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+  <TextBlock x:Name="CountsText" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,8,0,0" TextWrapping="Wrap"/>
+  <TextBlock Text="Lists in this backup:" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,10,0,2"/>
+  <TextBlock x:Name="TitlesText" Foreground="{DynamicResource PrimaryTextBrush}" TextWrapping="Wrap"/>
+  <TextBlock Text="Restore as a copy adds these lists next to your current ones. Nothing is removed. Replace everything removes your current lists first; a safety backup of them is written before the change." Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,12,0,0" TextWrapping="Wrap"/>
+  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+   <Button Content="Restore as a copy" Style="{StaticResource PrimaryButtonStyle}" Click="Copy_Click" Margin="0,0,8,0" AutomationProperties.Name="Restore as a copy"/>
+   <Button Content="Replace everything…" Click="Replace_Click" Margin="0,0,8,0" AutomationProperties.Name="Replace everything"/>
+   <Button Content="Cancel" IsDefault="True" IsCancel="True" Click="Cancel_Click" AutomationProperties.Name="Cancel restore"/>
+  </StackPanel>
+ </StackPanel>
+</Window>

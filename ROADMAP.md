@@ -10,7 +10,7 @@ The desk redesign (draft PRs only, nothing shipped): Phase 0 data safety and the
 
 ## Next
 
-- Desk redesign Phases 0–2 are in draft PRs (data safety, the desk, capture/Due/views). Phases 3–4 (linked checklists; new runs, Undo, safe restore) follow on stacked branches.
+- Desk redesign Phases 0–4 are complete in stacked draft PRs (data safety; the desk; capture/Due/views; linked checklists; new runs, Undo, safe restore). Nothing is merged. Open gates before any ship decision: the CI workflow SDK files must land via the upload page so Windows CI can build the net10.0 solution, and the Windows field checks listed in QUALITY.md (rendered desk, screen reader, network-denied run, startup/idle measurements) are Unverified.
  checks
 
 - Try the new themes, the Settings dialog, and the tag filter in the Windows app. Check keyboard access and larger text.

@@ -138,6 +138,21 @@ public partial class MainWindow : Window
         if (e.Key == Key.F && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) { Toolbar.FocusSearch(); e.Handled = true; }
         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && (e.Key == Key.Up || e.Key == Key.Down) && Editor.ItemsControl.SelectedItem is ListItemViewModel item && Vm.SelectedList != null) { await Vm.MoveSelectedItemAsync(item, e.Key == Key.Up ? -1 : 1); Editor.ItemsControl.SelectedItem = item; e.Handled = true; }
         if (e.Key == Key.Delete && Vm.SelectedList != null && FocusIsInCardShelf()) { if (DialogService.Confirm("Delete selected list?")) _ = Vm.DeleteSelectedAsync(); e.Handled = true; }
+        // Ctrl+Z is Undo for destructive actions ONLY when focus is not
+        // in a text editor: inside a text box, combo box, date picker,
+        // or rich text box the key keeps its native text-undo meaning.
+        if (e.Key == Key.Z && Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && !FocusIsInTextEditor()) { await Vm.UndoAsync(); e.Handled = true; }
+    }
+
+    private bool FocusIsInTextEditor()
+    {
+        var el = Keyboard.FocusedElement as DependencyObject;
+        while (el != null)
+        {
+            if (el is TextBox || el is ComboBox || el is DatePicker || el is PasswordBox || el is RichTextBox) return true;
+            el = System.Windows.Media.VisualTreeHelper.GetParent(el) ?? (el as FrameworkElement)?.Parent;
+        }
+        return false;
     }
 
     // Delete may act on a list only when focus sits inside the card shelf
@@ -197,13 +212,37 @@ public partial class MainWindow : Window
             case "Restore":
                 {
                     var f = DialogService.PickRestoreFile(); if (f == null) return;
-                    if (!DialogService.Confirm("Restore replaces ALL current lists and categories with the backup. Continue?")) return;
+                    var backup = new ListPad.Core.Services.BackupService(App.DataService);
+                    ListPad.Core.Services.BackupSnapshot snapshot;
+                    try { snapshot = backup.ReadAndValidate(f); }
+                    catch (Exception ex) { MessageBox.Show("That file is not a usable ListPad backup: " + ex.Message); return; }
+                    var dlg = new RestoreDialog(f, snapshot) { Owner = this };
+                    if (dlg.ShowDialog() != true) return;
                     try
                     {
-                        var settings = await new ListPad.Core.Services.BackupService(App.DataService).ImportAsync(f);
-                        if (settings != null) { App.Settings.IsGridView = settings.IsGridView; App.Settings.ShowHidden = settings.ShowHidden; App.Settings.SelectedCategoryId = settings.SelectedCategoryId; App.Settings.SmartFilter = settings.SmartFilter; App.Settings.AutoBackupEnabled = settings.AutoBackupEnabled; App.Settings.AutoBackupFolder = settings.AutoBackupFolder; App.ApplyTheme(settings.Theme); }
-                        await Vm.LoadAsync(); Vm.IsGridView = App.Settings.IsGridView; Vm.ShowHidden = App.Settings.ShowHidden; Shelf.ApplyViewMode();
-                        MessageBox.Show("Restore complete.");
+                        if (dlg.Choice == RestoreChoice.Copy)
+                        {
+                            var report = await App.DataService.ImportSnapshotAsCopyAsync(snapshot);
+                            await Vm.LoadAsync();
+                            Vm.StatusMessage = "Restore as a copy finished." + (report.HasNotes ? " " + string.Join(" ", report.Notes) : "");
+                            if (report.HasNotes) MessageBox.Show(string.Join("\n", report.Notes), "Restore notes");
+                        }
+                        else if (dlg.Choice == RestoreChoice.Replace)
+                        {
+                            if (!DialogService.Confirm("Replace EVERYTHING? Your current lists are removed and the backup takes their place. A safety backup of the current data is written first.")) return;
+                            // Safety backup of the CURRENT data, written
+                            // and verified before anything is replaced.
+                            var dir = System.IO.Path.GetDirectoryName(App.DataService.DbPath) ?? ".";
+                            var safety = System.IO.Path.Combine(dir, $"pre-restore-{DateTime.Now:yyyyMMdd-HHmmss}.zip");
+                            await backup.ExportAsync(safety, App.Settings);
+                            var report = await App.DataService.ReplaceAllAsync(snapshot);
+                            await Vm.LoadAsync();
+                            // This machine's settings stay: theme,
+                            // auto-backup switch and folder are never
+                            // adopted from a backup file.
+                            Vm.StatusMessage = $"Replace finished. Safety backup of the old data: {System.IO.Path.GetFileName(safety)}." + (report.HasNotes ? " " + string.Join(" ", report.Notes) : "");
+                            if (report.HasNotes) MessageBox.Show(string.Join("\n", report.Notes), "Restore notes");
+                        }
                     }
                     catch (Exception ex) { MessageBox.Show("Restore failed: " + ex.Message); }
                 }

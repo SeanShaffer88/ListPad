@@ -28,6 +28,9 @@ public sealed class TemplateService
     public async Task<ListTemplate> SaveAsTemplateAsync(PadList list, string name) =>
         await _data.SaveTemplateAsync(Snapshot(list, name));
 
+    /// <summary>Creates a list from a template in ONE transaction:
+    /// the list and every item land together or not at all. New items
+    /// start unchecked; due dates never ride in from a template.</summary>
     public async Task<PadList> CreateFromTemplateAsync(ListTemplate template)
     {
         var list = new PadList
@@ -36,22 +39,38 @@ public sealed class TemplateService
             Description = template.Description,
             Tags = TagSet.Normalize(template.Tags),
         };
-        await _data.SaveListAsync(list);
-        var order = 0;
-        foreach (var t in template.Items)
+        var items = template.Items.Select(t => new ListItem
         {
-            var item = new ListItem
-            {
-                ListId = list.Id,
-                Text = t.Text,
-                IsChecked = false,
-                SortOrder = order++,
-                Priority = t.Priority,
-                Tags = TagSet.Normalize(t.Tags),
-            };
-            await _data.SaveItemAsync(item);
-            list.Items.Add(item);
-        }
-        return list;
+            Text = t.Text,
+            IsChecked = false,
+            Priority = t.Priority,
+            Tags = TagSet.Normalize(t.Tags),
+        }).ToList();
+        return await _data.CreateListWithItemsAsync(list, items);
+    }
+
+    /// <summary>Starts a new run of an existing checklist: same rows,
+    /// all unchecked, in one transaction. Due dates are dropped unless
+    /// the user explicitly carries them — a new run must not inherit
+    /// stale dates by accident. Links are not carried (text rows only,
+    /// like templates).</summary>
+    public async Task<PadList> StartNewRunAsync(PadList source, bool carryDueDates = false, string? title = null)
+    {
+        var list = new PadList
+        {
+            Title = string.IsNullOrWhiteSpace(title) ? source.Title : title.Trim(),
+            Description = source.Description,
+            CategoryId = source.CategoryId,
+            Tags = TagSet.Normalize(source.Tags),
+        };
+        var items = source.Items.OrderBy(i => i.SortOrder).Select(i => new ListItem
+        {
+            Text = i.Text,
+            IsChecked = false,
+            Priority = i.Priority,
+            Tags = TagSet.Normalize(i.Tags),
+            DueDate = carryDueDates ? i.DueDate : null,
+        }).ToList();
+        return await _data.CreateListWithItemsAsync(list, items);
     }
 }

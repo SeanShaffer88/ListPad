@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Add Start new run. It makes a fresh copy of a checklist with every item unchecked. Due dates are left out unless you choose to keep them.
+- Add Undo for deletes and pastes. After you delete a list or an item, or paste items, select Undo or press Ctrl+Z. Undo holds the last 10 actions. In a text field, Ctrl+Z still undoes text, as normal. If the data changed since the action, Undo says so and changes nothing.
+- Make restore safe. The restore dialog shows the backup date, format version, and counts before you choose. Restore as a copy adds the backup next to your current lists. Replace everything asks again, writes a safety backup of your current data first, and never takes the backup file's theme or auto-backup settings.
+- Tighten auto-backup cleanup. Old auto backups are removed only when the file name matches and the file checks out as a real ListPad backup. Other files are left alone.
+
 - Add linked checklists. An item can link to another checklist, or turn into a new checklist with the item's text as its title. The item stays a normal row in its own list. Nothing is copied or moved.
 - A linked item shows the target name and its progress, such as 3 of 5 done. Select the chip to open the target. Select Unlink to remove only the link.
 - Links cannot loop. A link that would create a circle of checklists is refused.

@@ -37,8 +37,16 @@ public interface IDataService
     Task<RestoreReport> ReplaceAllAsync(BackupSnapshot snapshot, CancellationToken ct = default);
     /// <summary>The one Inbox list, created lazily on explicit capture.</summary>
     Task<PadList> GetOrCreateInboxAsync();
-    /// <summary>Appends paste rows to a list atomically; returns the row count.</summary>
-    Task<int> AppendItemsAsync(int listId, IReadOnlyList<PastedRow> rows, CancellationToken ct = default);
+    /// <summary>Appends paste rows to a list atomically; returns the
+    /// new item IDs (the paste's undo entry needs them).</summary>
+    Task<IReadOnlyList<int>> AppendItemsAsync(int listId, IReadOnlyList<PastedRow> rows, CancellationToken ct = default);
+    /// <summary>Creates a list with all its items in ONE transaction.</summary>
+    Task<PadList> CreateListWithItemsAsync(PadList list, IReadOnlyList<ListItem> items, CancellationToken ct = default);
+    /// <summary>Restores a backup as COPIES alongside the current data:
+    /// new IDs everywhere, link edges remapped inside the copy set, an
+    /// incoming Inbox merged into the live Inbox (never a second one),
+    /// categories merged by name. One transaction.</summary>
+    Task<RestoreReport> ImportSnapshotAsCopyAsync(BackupSnapshot snapshot, CancellationToken ct = default);
     Task<IReadOnlyList<SavedView>> GetSavedViewsAsync();
     /// <summary>Links an item to another checklist. Rejects self-links
     /// and cycles in the same transaction that writes the edge.</summary>
