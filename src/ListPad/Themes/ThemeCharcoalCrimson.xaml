@@ -14,6 +14,7 @@
     <Color x:Key="AccentCrimsonMutedColor">#4A1F28</Color>
     <Color x:Key="BorderColor">#404040</Color>
     <Color x:Key="BorderStrongColor">#595959</Color>
+    <Color x:Key="OnAccentTextColor">#FFFFFF</Color>
     <Color x:Key="DangerColor">#E5534B</Color>
     <SolidColorBrush x:Key="WindowBackgroundBrush" Color="{StaticResource WindowBackgroundColor}"/>
     <SolidColorBrush x:Key="SurfaceBrush" Color="{StaticResource SurfaceColor}"/>
@@ -30,6 +31,7 @@
     <SolidColorBrush x:Key="BorderBrush" Color="{StaticResource BorderColor}"/>
     <SolidColorBrush x:Key="BorderStrongBrush" Color="{StaticResource BorderStrongColor}"/>
     <SolidColorBrush x:Key="PinnedBrush" Color="{StaticResource AccentCrimsonColor}"/>
+    <SolidColorBrush x:Key="OnAccentTextBrush" Color="{StaticResource OnAccentTextColor}"/>
     <SolidColorBrush x:Key="DangerBrush" Color="{StaticResource DangerColor}"/>
     <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
 
@@ -81,7 +83,7 @@
     <!-- The one strong action in a view (New List, Add, Create). -->
     <Style x:Key="PrimaryButtonStyle" TargetType="Button">
         <Setter Property="Background" Value="{StaticResource AccentCrimsonBrush}"/>
-        <Setter Property="Foreground" Value="White"/>
+        <Setter Property="Foreground" Value="{StaticResource OnAccentTextBrush}"/>
         <Setter Property="BorderBrush" Value="{StaticResource AccentCrimsonPressedBrush}"/>
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="Padding" Value="14,7"/>

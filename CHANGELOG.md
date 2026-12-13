@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-13
+
+- Add a migration framework. The database now moves through ordered steps. Each step runs in one transaction. A failed step leaves the database at the last good version. The app writes a safety copy before it migrates an old database.
+- Move the database to schema version 3. The new step adds tags and templates. Old data stays intact.
+- Add a checksum to each backup. Restore checks the checksum, the schema, and the file shape first. A bad or changed backup is refused. Your current data stays as it is.
+- Add tags. You can tag a list and tag an item. The side bar lists all tags. Pick a tag to filter the lists.
+- Improve search. Search now reaches archived lists. Category, tag, state, and text filters work together.
+- Add per-list export. You can export one list to Markdown, CSV, or HTML. You can import a Markdown or CSV file as a new list.
+- Add automatic backup. It is off by default. Turn it on in Settings and pick a folder. The app writes one backup per day and keeps the newest 7.
+- Add list templates. Save any list as a template. Make a new list from a template with one action. Templates stay in backups.
+- Add two themes. Settings now offers Charcoal Crimson, Light, and High Contrast. Your choice is saved.
+- Add full keyboard flow. Ctrl+Shift+N makes a category. Ctrl+Up and Ctrl+Down move the selected item. Settings lists all keys.
+- Add names and help text for screen readers on the controls that lacked them. The priority box now shows its values.
+- Add a Settings dialog. It holds the theme pick, the automatic backup controls, and the key list.
+
 ## [0.1.4] - 2026-12-13
 
 - Fix the detail pane. It now hides all controls when no list is selected. It shows a clear empty-state text.
