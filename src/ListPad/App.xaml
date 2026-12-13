@@ -1,4 +1,4 @@
-<Application x:Class="ListPad.App" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+<Application x:Class="ListPad.App" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:conv="clr-namespace:ListPad.Converters">
   <Application.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
@@ -6,6 +6,11 @@
              (from the persisted setting) and when the user picks a theme. -->
         <ResourceDictionary Source="Themes/ThemeCharcoalCrimson.xaml"/>
       </ResourceDictionary.MergedDictionaries>
+      <!-- Shared converters live at app level so every desk control
+           (toolbar, rail, shelf, editor) can use them, not just the main
+           window. -->
+      <conv:HexToBrushConverter x:Key="HexToBrush"/>
+      <conv:InverseBoolToVisibilityConverter x:Key="InverseBoolToVisibility"/>
     </ResourceDictionary>
   </Application.Resources>
 </Application>

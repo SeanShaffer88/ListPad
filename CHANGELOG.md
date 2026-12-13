@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- Build the desk. The window is now a toolbar, a slim rail, a card shelf, and a checklist editor. Each part is its own control and keeps its state when the layout changes.
+- Add a compact mode. In a narrow window you see the list shelf or the checklist, with a Back button to return. The rail opens as a flyout.
+- Add a rail collapse button for wide windows.
+- Split the empty states. An empty collection offers a new list and an optional sample list. A filtered-to-zero view offers Clear filters. An empty checklist says how to add the first item.
+- Move database and backup actions into Settings, under Data.
+- Improve the category dialog. Colors have names, a live preview shows the name in the picked color, and a custom hex value is checked before you can save.
+- Cap dialogs to the screen work area, not a fixed pixel height.
+
 - Move to .NET 10 LTS. The app still ships as one self-contained Windows file.
 - Make every save atomic. A failed write can no longer leave half a list, half a restore, or half a paste behind.
 - Fix restore. It now runs as one change and keeps the backup's own dates.

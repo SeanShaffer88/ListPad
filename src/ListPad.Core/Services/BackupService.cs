@@ -389,3 +389,4 @@ public sealed class BackupService
     private static string HashJson(string json) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json.Replace("\r\n", "\n"))));
 }
+

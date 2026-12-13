@@ -7,6 +7,7 @@ public partial class PromptDialog : Window
     public PromptDialog(string title, string label, string initial = "")
     {
         InitializeComponent();
+        MaxHeight = SystemParameters.WorkArea.Height * 0.92;
         Title = title;
         LabelText.Text = label;
         ValueBox.Text = initial;
