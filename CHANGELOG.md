@@ -2,10 +2,9 @@
 
 ## [Unreleased]
 
-- Setup is now built with CrimsonInstall 0.17.0.
-
 ## [0.2.1] - 2026-12-13
 
+- Setup is now built with CrimsonInstall 0.17.0.
 - Fix the New Category dialog. It now shows its Create and Cancel buttons at any screen scale. Create stays off while the name is empty. Enter confirms. Esc cancels.
 - Fix all dialogs. Each dialog now fits its content. The action buttons sit at the bottom and stay fully visible. No dialog needs a scroll to reach its buttons.
 - Fix drop-down lists. The theme box in Settings and the priority box now paint from the theme in all states. Text stays readable in the closed box, in the open list, and on the selected row. The fix covers all three themes.
