@@ -222,6 +222,18 @@ try {
     $pafInstallerExe = Get-ChildItem -LiteralPath $pafExtract -Recurse -Filter "PortableApps.comInstaller.exe" | Select-Object -First 1
     if (-not $pafInstallerExe) { throw "PortableApps.comInstaller.exe not found inside the extracted $PafInstallerFile." }
 
+    # The outer installer icon is separate from the menu icon in AppInfo.
+    # Brand the wizard's private extracted copy before it compiles the package.
+    $projectIcon = Join-Path $repo "src/ListPad/Assets/app.ico"
+    $builderIcon = Join-Path $pafInstallerExe.Directory.FullName "App/installer/PortableApps.comInstaller.ico"
+    if (-not (Test-Path -LiteralPath $builderIcon -PathType Leaf)) {
+        throw "The pinned PortableApps.com builder has no setup icon at '$builderIcon'."
+    }
+    Copy-Item -LiteralPath $projectIcon -Destination $builderIcon -Force
+    if ((Get-FileHash -LiteralPath $builderIcon -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $projectIcon -Algorithm SHA256).Hash) {
+        throw "PortableApps.com setup icon copy did not match the app icon."
+    }
+
     $pafPayload = Stage-Payload "paf-payload" $true
     $treeOut = Join-Path $work "ListPadPortable"
     $paf = Invoke-CrimsonJson @('paf-tree',
