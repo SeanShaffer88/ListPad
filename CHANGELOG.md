@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- Setup is now built with CrimsonInstall 0.16.1.
+- Setup is now built with CrimsonInstall 0.17.0.
 
 ## [0.2.1] - 2026-12-13
 
