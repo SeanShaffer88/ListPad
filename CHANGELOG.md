@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- Add linked checklists. An item can link to another checklist, or turn into a new checklist with the item's text as its title. The item stays a normal row in its own list. Nothing is copied or moved.
+- A linked item shows the target name and its progress, such as 3 of 5 done. Select the chip to open the target. Select Unlink to remove only the link.
+- Links cannot loop. A link that would create a circle of checklists is refused.
+- Delete a target list and its links are cleared. The items that linked to it stay in place.
+- Archived lists open read-only, with a Restore button. A link to a hidden list does not reveal it. You are told to turn on Show hidden first.
+- Restore a backup and links are rebuilt with the new list IDs. A link whose target is not in the backup is left out and named in a report.
+
 - Add quick capture. Paste a checklist from text you choose, with a preview and a target list. Lines that start with - [x] or - [ ] keep their check state. With no target, items go to a new Inbox list. The app reads the clipboard only when you press Paste inside the dialog.
 - Add an Inbox. It is a normal list with a protected identity. It is created only when you capture something, and there can be only one.
 - Add a Due view. It lists incomplete items due today or earlier, grouped as Overdue and Due today. Pick a row to open the exact item.

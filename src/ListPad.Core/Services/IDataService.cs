@@ -1,5 +1,14 @@
 using ListPad.Core.Models;
 namespace ListPad.Core.Services;
+
+/// <summary>What a restore could not carry over exactly. Counts and
+/// plain-language notes; shown to the user after a restore.</summary>
+public sealed class RestoreReport
+{
+    public int UnresolvedLinks { get; set; }
+    public List<string> Notes { get; } = new();
+    public bool HasNotes => Notes.Count > 0;
+}
 public interface IDataService
 {
     Task InitializeAsync();
@@ -22,13 +31,25 @@ public interface IDataService
     Task DeleteTemplateAsync(int id);
     /// <summary>Replaces the whole collection with a validated backup
     /// snapshot in ONE transaction, preserving the snapshot's timestamps.
-    /// A failure leaves the current collection untouched.</summary>
-    Task ReplaceAllAsync(BackupSnapshot snapshot, CancellationToken ct = default);
+    /// A failure leaves the current collection untouched. The report
+    /// names anything that could not be restored as-is (link edges
+    /// whose target list is not in the snapshot).</summary>
+    Task<RestoreReport> ReplaceAllAsync(BackupSnapshot snapshot, CancellationToken ct = default);
     /// <summary>The one Inbox list, created lazily on explicit capture.</summary>
     Task<PadList> GetOrCreateInboxAsync();
     /// <summary>Appends paste rows to a list atomically; returns the row count.</summary>
     Task<int> AppendItemsAsync(int listId, IReadOnlyList<PastedRow> rows, CancellationToken ct = default);
     Task<IReadOnlyList<SavedView>> GetSavedViewsAsync();
+    /// <summary>Links an item to another checklist. Rejects self-links
+    /// and cycles in the same transaction that writes the edge.</summary>
+    Task LinkItemAsync(int itemId, int targetListId, CancellationToken ct = default);
+    Task UnlinkItemAsync(int itemId, CancellationToken ct = default);
+    /// <summary>Turns an item into a new checklist titled with the
+    /// item's text and links the item to it. One transaction.</summary>
+    Task<PadList> ConvertItemToChecklistAsync(int itemId, CancellationToken ct = default);
+    /// <summary>Grouped progress for a linked checklist target:
+    /// checked items of total items.</summary>
+    Task<(int Done, int Total)> GetLinkedProgressAsync(int listId);
     Task<SavedView> SaveSavedViewAsync(SavedView view);
     Task DeleteSavedViewAsync(int id);
 }
