@@ -37,6 +37,35 @@ public class Phase0BackupFixtureTests
         return zipPath;
     }
 
+    /// <summary>The same genuine v2 content carrying the checksum the
+    /// Windows app wrote. v0.2.x hashed the indented JSON as emitted,
+    /// and the indented writer uses Environment.NewLine, so a backup
+    /// written on Windows carries the CRLF-newline hash while the
+    /// committed fixture (generated on Linux) carries the LF one.
+    /// Both must verify; this is the Windows CI failure mode.</summary>
+    [Fact]
+    public async Task GenuineV2FixtureWithWindowsChecksumVerifiesAndRestores()
+    {
+        const string lfChecksum = "F4BA7F96FEB4CB5AD8B2B6F2D53DD11432A4298B94239321340868CEFCF8A776";
+        const string crlfChecksum = "EBBE05DCF9E82F5770FA12D738B77C9C8A605253EFE7456572510E4E4E6B6D1A";
+        using var t = new TempDb();
+        var json = File.ReadAllText(FixturePath("backup-v2.json"));
+        Assert.Contains(lfChecksum, json);
+        var zipPath = Path.Combine(t.Dir, "backup-v2-windows.zip");
+        using (var fs = File.Create(zipPath))
+        using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
+        {
+            var entry = zip.CreateEntry("backup.json");
+            using var entryStream = entry.Open();
+            var bytes = Encoding.UTF8.GetBytes(json.Replace(lfChecksum, crlfChecksum));
+            entryStream.Write(bytes, 0, bytes.Length);
+        }
+        var backup = new BackupService(t.Svc);
+        await backup.ImportAsync(zipPath);
+        var lists = await t.Svc.GetListsAsync(true);
+        Assert.Single(lists);
+    }
+
     [Fact]
     public async Task GenuineV2FixtureVerifiesAndRestores()
     {
