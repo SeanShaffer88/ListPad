@@ -125,7 +125,11 @@ public partial class ListViewModel : ObservableObject
     /// <summary>Moves one item by a relative step (keyboard Ctrl+Up /
     /// Ctrl+Down path). Out-of-range moves do nothing.</summary>
     public async Task MoveItemAsync(ListItemViewModel? item, int delta){ if(item==null) return; if(delta<0) await MoveItemUpAsync(item); else if(delta>0) await MoveItemDownAsync(item); }
-    [RelayCommand] public async Task DeleteItemAsync(ListItemViewModel? item){ if(item==null) return; Items.Remove(item); if(_data!=null && item.Id!=0) await _data.DeleteItemAsync(item.Id); OnPropertyChanged(nameof(ItemCount)); }
+    /// <summary>Raised after an item delete commits, with a snapshot
+    /// of the deleted row. The main view model turns it into an undo
+    /// entry. Set by MainViewModel.WrapVm.</summary>
+    public Action<ListItem>? ItemDeletedHook { get; set; }
+    [RelayCommand] public async Task DeleteItemAsync(ListItemViewModel? item){ if(item==null) return; var snapshot=new ListItem{ ListId=item.Model.ListId, Text=item.Model.Text, IsChecked=item.Model.IsChecked, SortOrder=item.Model.SortOrder, DueDate=item.Model.DueDate, Priority=item.Model.Priority, Tags=new List<string>(item.Model.Tags), LinkedListId=item.Model.LinkedListId }; Items.Remove(item); if(_data!=null && item.Id!=0){ await _data.DeleteItemAsync(item.Id); ItemDeletedHook?.Invoke(snapshot); } OnPropertyChanged(nameof(ItemCount)); }
     [RelayCommand] public async Task MoveItemUpAsync(ListItemViewModel? item){ if(item==null) return; var idx=Items.IndexOf(item); if(idx<=0) return; Items.Move(idx,idx-1); await PersistOrderAsync(); }
     [RelayCommand] public async Task MoveItemDownAsync(ListItemViewModel? item){ if(item==null) return; var idx=Items.IndexOf(item); if(idx<0||idx>=Items.Count-1) return; Items.Move(idx,idx+1); await PersistOrderAsync(); }
     public async Task PersistOrderAsync(){ for(int i=0;i<Items.Count;i++) Items[i].Model.SortOrder=i; if(_data!=null && Model.Id!=0) await _data.ReorderItemsAsync(Model.Id, Items.Select(x=>x.Id).ToList()); }
@@ -139,6 +143,16 @@ public sealed class SearchRowViewModel
     public required string ListTitle { get; init; }
     public required string Snippet { get; init; }
     public bool IsItemRow => ItemId != null;
+}
+
+/// <summary>One bounded undo entry: a plain description plus the
+/// inverse operation. The inverse checks the expected post-state
+/// before it writes (compare-and-swap) and returns false when the
+/// world has changed, so Undo never guesses.</summary>
+public sealed class UndoEntry
+{
+    public required string Description { get; init; }
+    public required Func<Task<bool>> TryUndoAsync { get; init; }
 }
 
 public partial class MainViewModel : ObservableObject
@@ -217,7 +231,7 @@ public partial class MainViewModel : ObservableObject
     public async Task LoadAsync(){ Lists.Clear(); Categories.Clear(); Templates.Clear(); foreach(var c in await _data.GetCategoriesAsync()){ var vm=new CategoryViewModel(c); vm.Sync(); Categories.Add(vm);} foreach(var l in await _data.GetListsAsync(true)) Lists.Add(WrapVm(l)); foreach(var t in await _data.GetTemplatesAsync()) Templates.Add(t); SavedViews.Clear(); foreach(var v in await _data.GetSavedViewsAsync()) SavedViews.Add(v); RefreshTags(); ApplyFilter(); await RefreshLinksAsync(); }
     /// <summary>Creates a list view model wired for category display and
     /// for save-failure reporting into the status line.</summary>
-    public ListViewModel WrapVm(PadList model){ var vm=new ListViewModel(model,_data); var cat=Categories.FirstOrDefault(c=>c.Id==model.CategoryId); vm.CategoryColor=cat?.ColorHex; vm.CategoryName=cat?.Name; vm.Notify=msg=>StatusMessage=msg; return vm; }
+    public ListViewModel WrapVm(PadList model){ var vm=new ListViewModel(model,_data); var cat=Categories.FirstOrDefault(c=>c.Id==model.CategoryId); vm.CategoryColor=cat?.ColorHex; vm.CategoryName=cat?.Name; vm.Notify=msg=>StatusMessage=msg; vm.ItemDeletedHook=snap=>PushItemUndo(vm, snap); return vm; }
     public void RefreshTags()
     {
         var tags = Lists.SelectMany(l => l.Model.Tags.Concat(l.Model.Items.SelectMany(i => i.Tags)))
@@ -396,16 +410,43 @@ public partial class MainViewModel : ObservableObject
         catch (InvalidDataException ex) { StatusMessage = ex.Message; return 0; }
         if (rows.Count == 0) { StatusMessage = "Nothing to paste: the text has no checklist lines."; return 0; }
         var targetId = targetListId ?? (await _data.GetOrCreateInboxAsync()).Id;
-        try { await _data.AppendItemsAsync(targetId, rows); }
+        IReadOnlyList<int> insertedIds;
+        try { insertedIds = await _data.AppendItemsAsync(targetId, rows); }
         catch (Exception ex) { StatusMessage = "Paste failed, nothing was added: " + ex.Message; return 0; }
+        var pastedTarget = targetId; var pastedIds = insertedIds;
+        PushUndo(new UndoEntry{ Description="Paste items", TryUndoAsync=async () =>
+        {
+            var current = await _data.GetItemsAsync(pastedTarget);
+            if (!pastedIds.All(id => current.Any(i => i.Id == id))) return false;
+            foreach (var id in pastedIds) await _data.DeleteItemAsync(id);
+            return true;
+        }});
         await LoadAsync();
         var target = Lists.FirstOrDefault(l => l.Id == targetId);
         if (target != null) SelectedList = target;
-        StatusMessage = $"Added {rows.Count} item{(rows.Count == 1 ? "" : "s")} to {target?.Title ?? "the list"}.";
+        StatusMessage = $"Added {rows.Count} item{(rows.Count == 1 ? "" : "s")} to {target?.Title ?? "the list"}. Undo is available (Ctrl+Z).";
         return rows.Count;
     }
     [RelayCommand] public async Task NewListAsync(){ var list=new PadList{Title="Untitled List",CategoryId=SelectedCategory?.Id}; await _data.SaveListAsync(list); var vm=WrapVm(list); Lists.Insert(0,vm); ApplyFilter(); SelectedList=vm; }
-    [RelayCommand(CanExecute = nameof(CanDeleteSelected))] public async Task DeleteSelectedAsync(){ if(SelectedList==null) return; await _data.DeleteListAsync(SelectedList.Id); Lists.Remove(SelectedList); SelectedList=null; RefreshTags(); ApplyFilter(); }
+    [RelayCommand(CanExecute = nameof(CanDeleteSelected))] public async Task DeleteSelectedAsync(){ if(SelectedList==null) return; var doomed=SelectedList; var snapshot=await _data.GetListWithItemsAsync(doomed.Id) ?? doomed.Model; await _data.DeleteListAsync(doomed.Id); Lists.Remove(doomed); SelectedList=null; RefreshTags(); ApplyFilter();
+        PushUndo(new UndoEntry{ Description=$"Delete list '{snapshot.Title}'", TryUndoAsync=async () =>
+        {
+            // Compare-and-swap on the expected post-state: the delete
+            // left no list with this ID. If one exists now, the world
+            // changed — refuse rather than guess.
+            if (await _data.GetListWithItemsAsync(snapshot.Id) != null) return false;
+            var items=new List<ListItem>();
+            foreach (var i in snapshot.Items.OrderBy(x=>x.SortOrder))
+            {
+                int? link=null;
+                if (i.LinkedListId is int t && await _data.GetListWithItemsAsync(t) != null) link=t;
+                items.Add(new ListItem{ Text=i.Text, IsChecked=i.IsChecked, SortOrder=i.SortOrder, DueDate=i.DueDate, Priority=i.Priority, Tags=new List<string>(i.Tags), LinkedListId=link });
+            }
+            var copy=new PadList{ Title=snapshot.Title, Description=snapshot.Description, CategoryId=snapshot.CategoryId, IsPinned=snapshot.IsPinned, IsHidden=snapshot.IsHidden, IsInbox=false, Tags=new List<string>(snapshot.Tags) };
+            await _data.CreateListWithItemsAsync(copy, items);
+            return true;
+        }});
+        StatusMessage=$"Deleted '{snapshot.Title}'. Undo is available (Ctrl+Z)."; }
     [RelayCommand] public async Task ArchiveSelectedAsync(){ if(SelectedList==null) return; await _data.ArchiveListAsync(SelectedList.Id,true); SelectedList.IsArchived=true; ApplyFilter(); }
     [RelayCommand] public async Task UnarchiveSelectedAsync(){ if(SelectedList==null) return; await _data.ArchiveListAsync(SelectedList.Id,false); SelectedList.IsArchived=false; ApplyFilter(); }
     [RelayCommand] public async Task HideSelectedAsync(){ if(SelectedList==null) return; var target=!SelectedList.IsHidden; await _data.HideListAsync(SelectedList.Id,target); SelectedList.IsHidden=target; ApplyFilter(); }
@@ -435,6 +476,54 @@ public partial class MainViewModel : ObservableObject
     /// <summary>Moves the selected list's item by one step (Ctrl+Up /
     /// Ctrl+Down). The shell passes the item focused in the detail pane.</summary>
     public async Task MoveSelectedItemAsync(ListItemViewModel? item, int delta){ if(SelectedList!=null) await SelectedList.MoveItemAsync(item, delta); }
+    // ---- Undo (bounded, compare-and-swap) ----
+    private readonly List<UndoEntry> _undoStack = new();
+    private const int UndoCapacity = 10;
+    public bool CanUndo => _undoStack.Count > 0;
+    private void PushUndo(UndoEntry entry){ _undoStack.Add(entry); if(_undoStack.Count>UndoCapacity) _undoStack.RemoveAt(0); OnPropertyChanged(nameof(CanUndo)); }
+    private void PushItemUndo(ListViewModel owner, ListItem snapshot)
+    {
+        PushUndo(new UndoEntry{ Description=$"Delete item '{snapshot.Text}'", TryUndoAsync=async () =>
+        {
+            var list = await _data.GetListWithItemsAsync(snapshot.ListId);
+            if (list == null) return false;
+            if (list.Items.Any(i => i.Id == snapshot.Id)) return false;
+            int? link = null;
+            if (snapshot.LinkedListId is int t && await _data.GetListWithItemsAsync(t) != null) link = t;
+            await _data.SaveItemAsync(new ListItem{ ListId=snapshot.ListId, Text=snapshot.Text, IsChecked=snapshot.IsChecked, SortOrder=snapshot.SortOrder, DueDate=snapshot.DueDate, Priority=snapshot.Priority, Tags=new List<string>(snapshot.Tags), LinkedListId=link });
+            return true;
+        }});
+        StatusMessage=$"Deleted '{snapshot.Text}'. Undo is available (Ctrl+Z).";
+    }
+    /// <summary>Undoes the most recent destructive action when the
+    /// world still matches the expected post-state. Ctrl+Z in text
+    /// fields stays with the text editor — the shell only routes the
+    /// key here when focus is not in an editor.</summary>
+    [RelayCommand] public async Task UndoAsync()
+    {
+        if (_undoStack.Count == 0) { StatusMessage = "Nothing to undo."; return; }
+        var entry = _undoStack[^1];
+        _undoStack.RemoveAt(_undoStack.Count - 1);
+        OnPropertyChanged(nameof(CanUndo));
+        bool ok;
+        try { ok = await entry.TryUndoAsync(); } catch { ok = false; }
+        if (ok) { await LoadAsync(); StatusMessage = $"Undid: {entry.Description}."; }
+        else StatusMessage = "Could not undo: the data changed since that action.";
+    }
+    // ---- New run ----
+    /// <summary>Starts a new run of the selected checklist: same rows,
+    /// all unchecked, one transaction. Due dates carry only when the
+    /// user opts in.</summary>
+    public async Task StartNewRunAsync(bool carryDueDates)
+    {
+        if (SelectedList == null) return;
+        var created = await new TemplateService(_data).StartNewRunAsync(SelectedList.Model, carryDueDates);
+        var vm = WrapVm(created);
+        Lists.Insert(0, vm);
+        RefreshTags(); ApplyFilter();
+        SelectedList = vm;
+        StatusMessage = $"Started a new run: '{created.Title}'.";
+    }
     // ---- Templates ----
     public bool CanSaveTemplate => SelectedList != null;
     public bool CanCreateFromTemplate => SelectedTemplate != null;

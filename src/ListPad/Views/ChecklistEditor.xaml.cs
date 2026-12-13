@@ -46,6 +46,16 @@ public partial class ChecklistEditor : UserControl
         return p;
     }
 
+    private async void NewRun_Click(object s, RoutedEventArgs e)
+    {
+        if (Vm.SelectedList == null) return;
+        var owner = Window.GetWindow(this);
+        if (owner == null) return;
+        var dlg = new NewRunDialog(Vm.SelectedList.Title) { Owner = owner };
+        if (dlg.ShowDialog() != true) return;
+        await Vm.StartNewRunAsync(dlg.CarryDueDates);
+    }
+
     private void Paste_Click(object s, RoutedEventArgs e)
     {
         if (Window.GetWindow(this) is MainWindow w) w.OpenPasteDialog();

@@ -38,13 +38,26 @@ public sealed class AutoBackupService
         return path;
     }
 
-    public static void Prune(string folder, int maxHistory = MaxHistory)
+    /// <summary>Prunes old auto backups. Only VERIFIED owned files are
+    /// ever deleted: the name must match the auto-backup pattern with a
+    /// real date, and the file must validate as a ListPad backup
+    /// (manifest + checksum). A corrupt or foreign file that merely
+    /// matches the name pattern is left alone — it is not ours to
+    /// delete, and its presence is not hidden either: it simply does
+    /// not count toward the kept history.</summary>
+    public void Prune(string folder, int maxHistory = MaxHistory)
     {
         if (!Directory.Exists(folder)) return;
-        var files = Directory.GetFiles(folder, FilePrefix + "*.zip")
-            .OrderByDescending(f => f, StringComparer.Ordinal)
-            .ToList();
-        foreach (var old in files.Skip(maxHistory))
+        var verified = new List<string>();
+        foreach (var file in Directory.GetFiles(folder, FilePrefix + "*.zip"))
+        {
+            var name = Path.GetFileNameWithoutExtension(file);
+            var datePart = name[FilePrefix.Length..];
+            if (!DateTime.TryParseExact(datePart, "yyyyMMdd", null, System.Globalization.DateTimeStyles.None, out _)) continue;
+            try { _backup.ReadAndValidate(file); verified.Add(file); }
+            catch { /* Not a verified ListPad backup: never pruned. */ }
+        }
+        foreach (var old in verified.OrderByDescending(f => f, StringComparer.Ordinal).Skip(maxHistory))
         {
             try { File.Delete(old); } catch { /* A locked file stays; the next run retries. */ }
         }

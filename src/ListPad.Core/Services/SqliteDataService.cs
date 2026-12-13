@@ -543,16 +543,17 @@ CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
     /// (the prompt's starter pattern): order and check state preserved,
     /// the parent ModifiedAt touched with the injected clock, and a
     /// failure anywhere inserts nothing.</summary>
-    public async Task<int> AppendItemsAsync(int listId, IReadOnlyList<PastedRow> rows, CancellationToken ct = default)
+    public async Task<IReadOnlyList<int>> AppendItemsAsync(int listId, IReadOnlyList<PastedRow> rows, CancellationToken ct = default)
     {
-        if (rows.Count == 0) return 0;
+        if (rows.Count == 0) return Array.Empty<int>();
         var now = _clock.GetUtcNow().UtcDateTime;
         return await WriteAtomicallyAsync(async (c, tx, token) =>
         {
             await using var allocate = Cmd(c, tx, "SELECT COALESCE(MAX(SortOrder), -1) + 1 FROM ListItems WHERE ListId = $list;");
             allocate.Parameters.AddWithValue("$list", listId);
             var next = Convert.ToInt64(await allocate.ExecuteScalarAsync(token));
-            await using var insert = Cmd(c, tx, "INSERT INTO ListItems(ListId, Text, IsChecked, SortOrder) VALUES ($list, $text, $checked, $sort);");
+            var inserted = new List<int>();
+            await using var insert = Cmd(c, tx, "INSERT INTO ListItems(ListId, Text, IsChecked, SortOrder) VALUES ($list, $text, $checked, $sort); SELECT last_insert_rowid();");
             insert.Parameters.AddWithValue("$list", listId);
             var text = insert.Parameters.Add("$text", SqliteType.Text);
             var check = insert.Parameters.Add("$checked", SqliteType.Integer);
@@ -562,11 +563,167 @@ CREATE INDEX IF NOT EXISTS IX_ListItems_ListId ON ListItems(ListId);";
                 text.Value = row.Text;
                 check.Value = row.IsChecked ? 1 : 0;
                 sort.Value = next++;
-                await insert.ExecuteNonQueryAsync(token);
+                inserted.Add(Convert.ToInt32(await insert.ExecuteScalarAsync(token)));
             }
             await TouchListAsync(c, tx, listId, now);
-            return rows.Count;
+            return inserted;
         }, ct);
+    }
+
+    /// <summary>Creates a list and all its items in one transaction
+    /// (template instantiation and new runs are never half-written).</summary>
+    public async Task<PadList> CreateListWithItemsAsync(PadList list, IReadOnlyList<ListItem> items, CancellationToken ct = default)
+    {
+        list.Title = ListQuery.NormalizeTitle(list.Title);
+        list.Tags = TagSet.Normalize(list.Tags);
+        var now = _clock.GetUtcNow().UtcDateTime;
+        if (list.CreatedAt == default) list.CreatedAt = now;
+        list.ModifiedAt = now;
+        await WriteAtomicallyAsync(async (c, tx, token) =>
+        {
+            list.Id = await InsertListRowAsync(c, tx, list);
+            await ReplaceTagsAsync(c, tx, "ListTags", "ListId", list.Id, list.Tags);
+            var order = 0;
+            foreach (var item in items)
+            {
+                item.ListId = list.Id;
+                item.SortOrder = order++;
+                item.Tags = TagSet.Normalize(item.Tags);
+                item.Id = await InsertItemRowAsync(c, tx, item);
+                await ReplaceTagsAsync(c, tx, "ItemTags", "ItemId", item.Id, item.Tags);
+                list.Items.Add(item);
+            }
+        }, ct);
+        return list;
+    }
+
+    /// <summary>Restore-as-copy: see the interface contract. Everything
+    /// lands in one transaction; the report names merges and any link
+    /// whose target is outside the copy set.</summary>
+    public async Task<RestoreReport> ImportSnapshotAsCopyAsync(BackupSnapshot snapshot, CancellationToken ct = default)
+    {
+        var report = new RestoreReport();
+        await WriteAtomicallyAsync(async (c, tx, token) =>
+        {
+            // Live state, read inside the transaction.
+            var liveCategories = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            await using (var q = Cmd(c, tx, "SELECT Id, Name FROM Categories;"))
+            await using (var r = await q.ExecuteReaderAsync(token))
+                while (await r.ReadAsync(token)) liveCategories[r.GetString(1)] = r.GetInt32(0);
+            int? liveInboxId = null;
+            await using (var q = Cmd(c, tx, "SELECT Id FROM Lists WHERE IsInbox=1;"))
+            { var v = await q.ExecuteScalarAsync(token); if (v != null) liveInboxId = Convert.ToInt32(v); }
+
+            var categoryMap = new Dictionary<int, int>();
+            foreach (var cat in snapshot.Categories)
+            {
+                if (liveCategories.TryGetValue(cat.Name, out var existingId)) { categoryMap[cat.Id] = existingId; continue; }
+                await using var cmd = Cmd(c, tx, "INSERT INTO Categories(Name,ColorHex) VALUES($n,$c); SELECT last_insert_rowid();");
+                cmd.Parameters.AddWithValue("$n", cat.Name);
+                cmd.Parameters.AddWithValue("$c", cat.ColorHex);
+                categoryMap[cat.Id] = Convert.ToInt32(await cmd.ExecuteScalarAsync(token));
+                liveCategories[cat.Name] = categoryMap[cat.Id];
+            }
+
+            var listMap = new Dictionary<int, int>();
+            var inboxCopied = liveInboxId != null;
+            var pendingLinks = new List<(int NewItemId, int OldTargetListId, string ItemText)>();
+            foreach (var list in snapshot.Lists)
+            {
+                var mergeIntoInbox = list.IsInbox && liveInboxId is int;
+                int targetListId;
+                if (mergeIntoInbox)
+                {
+                    // Never a second Inbox: the copy's Inbox items join
+                    // the live Inbox, and links to it resolve there.
+                    targetListId = liveInboxId!.Value;
+                    listMap[list.Id] = targetListId;
+                    report.Notes.Add("The backup's Inbox was merged into your Inbox.");
+                }
+                else
+                {
+                    var copy = new PadList
+                    {
+                        Title = list.Title,
+                        Description = list.Description,
+                        CategoryId = list.CategoryId.HasValue && categoryMap.TryGetValue(list.CategoryId.Value, out var mc) ? mc : null,
+                        IsPinned = list.IsPinned,
+                        IsArchived = list.IsArchived,
+                        IsHidden = list.IsHidden,
+                        // A hand-made snapshot with two Inboxes: the
+                        // first copy keeps the flag, later ones do not.
+                        IsInbox = list.IsInbox && !inboxCopied,
+                        CreatedAt = list.CreatedAt,
+                        ModifiedAt = list.ModifiedAt,
+                    };
+                    if (copy.IsInbox) inboxCopied = true;
+                    targetListId = await InsertListRowAsync(c, tx, copy);
+                    listMap[list.Id] = targetListId;
+                    await ReplaceTagsAsync(c, tx, "ListTags", "ListId", targetListId, list.Tags);
+                }
+                var order = 0;
+                if (mergeIntoInbox)
+                {
+                    await using var q = Cmd(c, tx, "SELECT COALESCE(MAX(SortOrder), -1) + 1 FROM ListItems WHERE ListId=$l;");
+                    q.Parameters.AddWithValue("$l", targetListId);
+                    order = Convert.ToInt32(await q.ExecuteScalarAsync(token));
+                }
+                foreach (var item in list.Items.OrderBy(i => i.SortOrder))
+                {
+                    var row = new ListItem { ListId = targetListId, Text = item.Text, IsChecked = item.IsChecked, SortOrder = mergeIntoInbox ? order++ : item.SortOrder, DueDate = item.DueDate, Priority = item.Priority };
+                    var newItemId = await InsertItemRowAsync(c, tx, row);
+                    await ReplaceTagsAsync(c, tx, "ItemTags", "ItemId", newItemId, item.Tags);
+                    if (item.LinkedListId is int oldTarget) pendingLinks.Add((newItemId, oldTarget, item.Text));
+                }
+            }
+            foreach (var (newItemId, oldTarget, itemText) in pendingLinks)
+            {
+                if (listMap.TryGetValue(oldTarget, out var newTarget))
+                {
+                    await using var cmd = Cmd(c, tx, "UPDATE ListItems SET LinkedListId=$t WHERE Id=$id;");
+                    cmd.Parameters.AddWithValue("$t", newTarget);
+                    cmd.Parameters.AddWithValue("$id", newItemId);
+                    await cmd.ExecuteNonQueryAsync(token);
+                }
+                else
+                {
+                    report.UnresolvedLinks++;
+                    report.Notes.Add($"Item '{itemText}' linked to a list outside this backup; the link was left out.");
+                }
+            }
+            foreach (var t in snapshot.Templates)
+            {
+                var payload = JsonSerializer.Serialize(t, TemplateJson);
+                await using var cmd = Cmd(c, tx, "INSERT INTO Templates(Name,CreatedAt,Payload) VALUES($n,$c,$p);");
+                cmd.Parameters.AddWithValue("$n", t.Name);
+                cmd.Parameters.AddWithValue("$c", F(t.CreatedAt));
+                cmd.Parameters.AddWithValue("$p", payload);
+                await cmd.ExecuteNonQueryAsync(token);
+            }
+            foreach (var v in snapshot.SavedViews)
+            {
+                var copy = new SavedView
+                {
+                    Name = v.Name,
+                    IsPinned = v.IsPinned,
+                    Query = v.Query,
+                    Tag = v.Tag,
+                    Filter = v.Filter,
+                    IncludeArchived = v.IncludeArchived,
+                    IsDueView = v.IsDueView,
+                    CategoryId = v.CategoryId.HasValue && categoryMap.TryGetValue(v.CategoryId.Value, out var vc) ? vc : null,
+                };
+                if (v.CategoryId.HasValue && copy.CategoryId == null)
+                    report.Notes.Add($"View '{v.Name}' lost its category filter (the category was not in the backup).");
+                var payload = JsonSerializer.Serialize(copy, TemplateJson);
+                await using var cmd = Cmd(c, tx, "INSERT INTO SavedViews(Name,IsPinned,Payload) VALUES($n,$p,$pl);");
+                cmd.Parameters.AddWithValue("$n", copy.Name);
+                cmd.Parameters.AddWithValue("$p", copy.IsPinned ? 1 : 0);
+                cmd.Parameters.AddWithValue("$pl", payload);
+                await cmd.ExecuteNonQueryAsync(token);
+            }
+        }, ct);
+        return report;
     }
 
     public async Task<IReadOnlyList<SavedView>> GetSavedViewsAsync()

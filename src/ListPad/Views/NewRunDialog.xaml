@@ -1,0 +1,13 @@
+<Window x:Class="ListPad.Views.NewRunDialog" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Start a new run" Width="440" SizeToContent="Height" WindowStartupLocation="CenterOwner" Background="{DynamicResource WindowBackgroundBrush}">
+ <!-- A new run copies the rows, all unchecked. Due dates are dropped
+      unless the user explicitly keeps them — a fresh run must not
+      inherit stale dates by accident. -->
+ <StackPanel Margin="16">
+  <TextBlock x:Name="IntroText" Foreground="{DynamicResource PrimaryTextBrush}" TextWrapping="Wrap"/>
+  <CheckBox x:Name="CarryDueDatesBox" Content="Keep the due dates" Margin="0,12,0,0" AutomationProperties.Name="Keep due dates" AutomationProperties.HelpText="Off by default. When off, the new run has no due dates."/>
+  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+   <Button Content="Start new run" Style="{StaticResource PrimaryButtonStyle}" Click="Ok_Click" Margin="0,0,8,0" AutomationProperties.Name="Start new run"/>
+   <Button Content="Cancel" IsCancel="True" Click="Cancel_Click" AutomationProperties.Name="Cancel new run"/>
+  </StackPanel>
+ </StackPanel>
+</Window>

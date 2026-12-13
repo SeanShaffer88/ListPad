@@ -374,13 +374,20 @@ public class AutoBackupTests : IDisposable
         Assert.NotNull(await svc.RunIfDueAsync(settings, day));
         Assert.Null(await svc.RunIfDueAsync(settings, day.AddHours(3))); // same day: not due
         Assert.NotNull(await svc.RunIfDueAsync(settings, day.AddDays(1)));
-        // Seed old files and prune.
+        // Seed old VERIFIED backups and prune (desk redesign Phase 4:
+        // pruning only ever touches verified owned auto backups).
+        var backup = new BackupService(_t.Svc);
         for (var i = 0; i < AutoBackupService.MaxHistory + 3; i++)
-            File.WriteAllText(Path.Combine(folder, $"listpad-backup-202601{i + 1:00}.zip"), "x");
+            await backup.ExportAsync(Path.Combine(folder, $"listpad-backup-202601{i + 1:00}.zip"), settings);
+        // A corrupt file that merely matches the name pattern is not
+        // ours to delete and does not count toward the kept history.
+        var corrupt = Path.Combine(folder, "listpad-backup-20260105.zip.tmp-corrupt");
+        File.WriteAllText(Path.Combine(folder, "listpad-backup-20260202.zip"), "x");
         File.WriteAllText(Path.Combine(folder, "manual-backup.zip"), "x");
-        AutoBackupService.Prune(folder);
+        svc.Prune(folder);
         var kept = Directory.GetFiles(folder, "listpad-backup-*.zip");
-        Assert.Equal(AutoBackupService.MaxHistory, kept.Length);
+        Assert.Equal(AutoBackupService.MaxHistory + 1, kept.Length); // 7 verified + the corrupt one, untouched
+        Assert.True(File.Exists(Path.Combine(folder, "listpad-backup-20260202.zip")), "unverified files are never pruned");
         Assert.True(File.Exists(Path.Combine(folder, "manual-backup.zip")), "manual backups are never pruned");
     }
 

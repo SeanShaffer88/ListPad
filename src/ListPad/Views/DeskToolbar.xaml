@@ -5,7 +5,7 @@
       nothing sits flush against the window edge or clips. -->
  <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="12,8">
   <Grid>
-   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <Button Grid.Column="0" Content="&#xE700;" FontFamily="Segoe MDL2 Assets" FontSize="14" MinWidth="44" Margin="0,0,8,0" Padding="12,6" VerticalAlignment="Center" Click="Rail_Click" ToolTip="Show or hide the navigation rail" AutomationProperties.Name="Toggle navigation rail"/>
    <TextBlock Grid.Column="1" Text="ListPad" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" Background="Transparent" Focusable="False"/>
    <Grid Grid.Column="2" Margin="12,0" VerticalAlignment="Center">
@@ -17,7 +17,8 @@
    </Grid>
    <ToggleButton Grid.Column="3" ToolTip="{Binding ShowHiddenToolTip}" AutomationProperties.Name="Show hidden lists" IsChecked="{Binding ShowHidden}" MinWidth="44" Margin="0,0,8,0" Padding="12,6" VerticalAlignment="Center"><TextBlock Text="&#xE890;" FontFamily="Segoe MDL2 Assets" FontSize="14"/></ToggleButton>
    <ToggleButton Grid.Column="4" Content="Grid" ToolTip="{Binding GridViewToolTip}" AutomationProperties.Name="Grid view" IsChecked="{Binding IsGridView}" MinWidth="68" Margin="0,0,8,0" Padding="12,6" VerticalAlignment="Center"/>
-   <Button Grid.Column="5" Content="Settings" MinWidth="88" Padding="12,6" VerticalAlignment="Center" Click="Settings_Click" AutomationProperties.Name="Settings"/>
+   <Button Grid.Column="5" Content="Undo" Command="{Binding UndoCommand}" MinWidth="68" Margin="0,0,8,0" Padding="12,6" VerticalAlignment="Center" ToolTip="Undo the last delete or paste (Ctrl+Z outside text fields)" AutomationProperties.Name="Undo"/>
+   <Button Grid.Column="6" Content="Settings" MinWidth="88" Padding="12,6" VerticalAlignment="Center" Click="Settings_Click" AutomationProperties.Name="Settings"/>
   </Grid>
  </Border>
 </UserControl>
