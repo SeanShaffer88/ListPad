@@ -294,7 +294,7 @@ public sealed class BackupService
             if (schema >= 2)
             {
                 if (string.IsNullOrWhiteSpace(v2.Checksum)) throw new InvalidDataException("Backup integrity check failed: the checksum is missing. The file was not restored.");
-                if (!string.Equals(ComputeV2Checksum(v2), v2.Checksum, StringComparison.OrdinalIgnoreCase))
+                if (!V2ChecksumMatches(v2))
                     throw new InvalidDataException("Backup integrity check failed: the checksum does not match the content. The file may be corrupt. It was not restored.");
             }
             snapshot = BackupV2.ToCurrent(v2);
@@ -332,7 +332,10 @@ public sealed class BackupService
     }
 
     /// <summary>SHA-256 (hex) of the current-model snapshot serialized
-    /// with the checksum field empty. Used for schema 3+ snapshots.</summary>
+    /// with the checksum field empty. Used for schema 3+ snapshots.
+    /// The indented serializer emits Environment.NewLine, so the text
+    /// is normalized to LF before hashing: a schema 3 checksum must be
+    /// identical on every machine, not depend on the OS newline.</summary>
     public static string ComputeChecksum(BackupSnapshot snapshot)
     {
         var saved = snapshot.Checksum;
@@ -340,7 +343,7 @@ public sealed class BackupService
         try
         {
             var json = JsonSerializer.Serialize(snapshot, JsonOptions);
-            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
+            return HashJson(json);
         }
         finally { snapshot.Checksum = saved; }
     }
@@ -359,4 +362,30 @@ public sealed class BackupService
         }
         finally { snapshot.Checksum = saved; }
     }
+
+    /// <summary>True when the stored v2 checksum matches the frozen
+    /// serialization under EITHER newline convention. v0.2.x hashed the
+    /// indented JSON exactly as the serializer emitted it, and the
+    /// indented writer uses Environment.NewLine: a backup written by
+    /// the Windows app carries the CRLF hash, while the committed test
+    /// fixtures were generated on Linux and carry the LF hash. Both
+    /// are genuine v2 checksums; anything else is corruption.</summary>
+    internal static bool V2ChecksumMatches(BackupV2.Snapshot snapshot)
+    {
+        var stored = snapshot.Checksum;
+        if (string.IsNullOrWhiteSpace(stored)) return false;
+        var saved = snapshot.Checksum;
+        snapshot.Checksum = null;
+        try
+        {
+            var json = JsonSerializer.Serialize(snapshot, JsonOptions);
+            var lf = json.Replace("\r\n", "\n");
+            return string.Equals(HashJson(lf), stored, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(lf.Replace("\n", "\r\n")))), stored, StringComparison.OrdinalIgnoreCase);
+        }
+        finally { snapshot.Checksum = saved; }
+    }
+
+    private static string HashJson(string json) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json.Replace("\r\n", "\n"))));
 }
