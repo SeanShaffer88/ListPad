@@ -60,7 +60,7 @@ All data is local. The database is at `%LOCALAPPDATA%\ListPad\listpad.db` (SQLit
 - Windows runtime (the app actually running on a PC): launch and the main window were field-verified on v0.1.1 from SEAN's screenshot on 2026-12-02. The v0.1.2 charcoal + crimson look is **Unverified** until he runs it.
 - v0.1.3 features (hide lists, expand/collapse all, read mode, ZIP backup/restore): Core logic, the schema v2 migration, and the backup round-trip are covered by the test suite. The WPF wiring and the rendered look are **Unverified** until the Windows CI gate and a real run.
 - Installing the .paf.exe through the PortableApps.com Platform: **Unverified**.
-- Release shape: tag-only via `release.yml` — `ListPad-v{VERSION}-x64-Setup.exe` (CrimsonInstall) + `ListPad-v{VERSION}-x64-Portable.zip` + `ListPadPortable_{VERSION}.0.paf.exe` + `SHA256SUMS.txt`. See DECISIONS.md.
+- Release shape: tag-only via `release.yml` — `ListPad-v{VERSION}-x64-Setup.exe` (CrimsonInstall) + `ListPadPortable_{VERSION}.0.paf.exe` + `SHA256SUMS.txt`. See DECISIONS.md.
 - Startup time and memory targets from the brief are **Unverified** until measured on Windows.
 
 </details>

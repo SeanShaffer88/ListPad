@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-13
+
+- Fix the detail pane. It now hides all controls when no list is selected. It shows a clear empty-state text.
+- Fix the Add button. It stays off while the item box is empty.
+- Fix the Delete key action. It stays off when no list is selected.
+- Hide the expand-all and collapse-all buttons when no list exists. Each button now has an accessible name.
+- Add a DATA heading in the side bar. Export, Import, Backup, and Restore now sit under DATA. They no longer sit under CATEGORIES.
+- Add a "Search lists" placeholder to the search box. The box now has a tooltip and an accessible name.
+- Make the title plain text. It no longer looks like an input box.
+- Add state text to the eye toggle and the Grid toggle. Each toggle now shows its state in a tooltip and has an accessible name.
+- Set the empty-state text color and size in the view. The text no longer depends on a default style.
+- Remove the plain Portable.zip asset. The release now ships Setup.exe and the .paf.exe file only, plus SHA256SUMS.txt.
+
 ## [0.1.3] - 2026-12-02
 
 - Hide lists: a list can be hidden from the detail pane (Hide / Unhide). Hidden lists stay out of the list views, smart filters, and search until you turn on the eye toggle in the top bar ("Show hidden lists"). Shown hidden lists are dimmed and carry a HIDDEN chip on the card. Stored as a new `IsHidden` column; the database schema moves to version 2 with a migration that keeps all existing data.

@@ -85,10 +85,16 @@
   <Border DockPanel.Dock="Top" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="12,8">
    <Grid>
     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <TextBlock Text="ListPad" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
-    <TextBox x:Name="SearchBox" Grid.Column="1" Margin="12,0" VerticalAlignment="Center" MinHeight="32" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" KeyDown="SearchBox_KeyDown"/>
-    <ToggleButton Grid.Column="2" ToolTip="Show hidden lists" IsChecked="{Binding ShowHidden}" MinWidth="44" Margin="0,0,8,0" Padding="12,6" VerticalAlignment="Center"><TextBlock Text="&#xE890;" FontFamily="Segoe MDL2 Assets" FontSize="14"/></ToggleButton>
-    <ToggleButton Grid.Column="3" Content="Grid" IsChecked="{Binding IsGridView}" MinWidth="68" Margin="0,0,8,0" Padding="12,6" VerticalAlignment="Center"/>
+    <TextBlock Text="ListPad" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" Background="Transparent" Focusable="False"/>
+    <Grid Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
+     <TextBox x:Name="SearchBox" MinHeight="32" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" KeyDown="SearchBox_KeyDown" ToolTip="Search lists" AutomationProperties.Name="Search lists"/>
+     <!-- Watermark: shown only while the search box is empty. -->
+     <TextBlock Text="Search lists" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13" Margin="9,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+      <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding SearchText}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+     </TextBlock>
+    </Grid>
+    <ToggleButton Grid.Column="2" ToolTip="{Binding ShowHiddenToolTip}" AutomationProperties.Name="Show hidden lists" IsChecked="{Binding ShowHidden}" MinWidth="44" Margin="0,0,8,0" Padding="12,6" VerticalAlignment="Center"><TextBlock Text="&#xE890;" FontFamily="Segoe MDL2 Assets" FontSize="14"/></ToggleButton>
+    <ToggleButton Grid.Column="3" Content="Grid" ToolTip="{Binding GridViewToolTip}" AutomationProperties.Name="Grid view" IsChecked="{Binding IsGridView}" MinWidth="68" Margin="0,0,8,0" Padding="12,6" VerticalAlignment="Center"/>
     <Button Grid.Column="4" Content="Settings" MinWidth="88" Padding="12,6" VerticalAlignment="Center" Click="Settings_Click"/>
    </Grid>
   </Border>
@@ -101,6 +107,7 @@
      <TextBlock Text="CATEGORIES" FontWeight="SemiBold" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,16,0,6"/>
      <ListBox ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory}"><ListBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal" Margin="2,3"><Ellipse Width="10" Height="10" Fill="{Binding ColorHex, Converter={StaticResource HexToBrush}}" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding Name}"/></StackPanel></DataTemplate></ListBox.ItemTemplate></ListBox>
      <Button Content="+ Add Category" Click="AddCategory_Click" Margin="0,8"/>
+     <TextBlock Text="DATA" FontWeight="SemiBold" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,16,0,6"/>
      <Button Content="Export DB" Click="Export_Click" Margin="0,2"/><Button Content="Import DB" Click="Import_Click" Margin="0,2"/>
      <Button Content="Backup (ZIP)" Click="Backup_Click" Margin="0,2"/><Button Content="Restore (ZIP)" Click="Restore_Click" Margin="0,2"/>
     </StackPanel>
@@ -108,16 +115,17 @@
    <!-- Middle: the list of lists, as cards -->
    <DockPanel Grid.Column="1">
     <Button DockPanel.Dock="Bottom" Content="+ New List" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding NewListCommand}" Margin="8"/>
-    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,6,8,0">
-     <Button Style="{StaticResource IconButtonStyle}" Command="{Binding ExpandAllCommand}" ToolTip="Expand all lists" Padding="6,2"><TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="12"/></Button>
-     <Button Style="{StaticResource IconButtonStyle}" Command="{Binding CollapseAllCommand}" ToolTip="Collapse all lists" Padding="6,2" Margin="4,0,0,0"><TextBlock Text="&#xE70E;" FontFamily="Segoe MDL2 Assets" FontSize="12"/></Button>
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,6,8,0" Visibility="{Binding HasLists, Converter={StaticResource BoolToVisibility}}">
+     <Button Style="{StaticResource IconButtonStyle}" Command="{Binding ExpandAllCommand}" ToolTip="Expand all lists" AutomationProperties.Name="Expand all lists" Padding="6,2"><TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="12"/></Button>
+     <Button Style="{StaticResource IconButtonStyle}" Command="{Binding CollapseAllCommand}" ToolTip="Collapse all lists" AutomationProperties.Name="Collapse all lists" Padding="6,2" Margin="4,0,0,0"><TextBlock Text="&#xE70E;" FontFamily="Segoe MDL2 Assets" FontSize="12"/></Button>
     </StackPanel>
-    <TextBlock DockPanel.Dock="Top" Text="No lists yet. Press Ctrl+N to create one." Margin="12"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding FilteredLists.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+    <TextBlock DockPanel.Dock="Top" Text="No lists yet. Press Ctrl+N to create one." Foreground="{DynamicResource PrimaryTextBrush}" FontSize="13" Margin="12"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding FilteredLists.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
     <ListBox x:Name="ListsBox" ItemsSource="{Binding FilteredLists}" SelectedItem="{Binding SelectedList}" ItemTemplate="{StaticResource ListCardTemplate}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Padding="4"/>
    </DockPanel>
    <!-- Detail -->
    <Border Grid.Column="2" Padding="16" Background="{DynamicResource PanelBrush}">
-    <DockPanel DataContext="{Binding SelectedList}">
+    <Grid>
+    <DockPanel DataContext="{Binding SelectedList}" Visibility="{Binding DataContext.HasSelectedList, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisibility}}">
      <TextBox DockPanel.Dock="Top" Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}" FontSize="20" FontWeight="SemiBold" Background="Transparent" BorderThickness="0" Padding="0"/>
      <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,6,0,0">
       <Border CornerRadius="8" BorderThickness="1" BorderBrush="{Binding CategoryColor, Converter={StaticResource HexToBrush}}" Padding="7,1" VerticalAlignment="Center">
@@ -156,6 +164,8 @@
      <RichTextBox x:Name="ReadBox" IsReadOnly="True" Visibility="Collapsed" Background="{DynamicResource CardBrush}" Foreground="{DynamicResource PrimaryTextBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="8" VerticalScrollBarVisibility="Auto"/>
      </Grid>
     </DockPanel>
+    <TextBlock Text="Select a list, or press Ctrl+N to create one." Foreground="{DynamicResource PrimaryTextBrush}" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding HasSelectedList, Converter={StaticResource InverseBoolToVisibility}}"/>
+    </Grid>
    </Border>
   </Grid>
  </DockPanel>

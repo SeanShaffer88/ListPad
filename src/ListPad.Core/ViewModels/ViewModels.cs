@@ -42,7 +42,12 @@ public partial class ListViewModel : ObservableObject
     // Card expansion is view state only (Leafpad's per-note expand/collapse);
     // it is not persisted on the model.
     [ObservableProperty] private bool _isExpanded = true;
-    [ObservableProperty] private string _newItemText = "";
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(AddItemCommand))]
+    private string _newItemText = "";
+    // Add stays disabled until the item box holds real text; the method
+    // guard below remains as a second line of defence.
+    public bool CanAddItem => !string.IsNullOrWhiteSpace(NewItemText);
     public ObservableCollection<ListItemViewModel> Items { get; } = new();
     public int ItemCount => Items.Count;
     public int CheckedCount => Items.Count(i=>i.IsChecked);
@@ -58,7 +63,7 @@ public partial class ListViewModel : ObservableObject
     [RelayCommand] public async Task TogglePinAsync(){ IsPinned=!IsPinned; if(_data!=null) await _data.SaveListAsync(Model); }
     [RelayCommand] public async Task ToggleHideAsync(){ IsHidden=!IsHidden; if(_data!=null) await _data.SaveListAsync(Model); }
     [RelayCommand] public void ToggleExpand(){ IsExpanded=!IsExpanded; }
-    [RelayCommand] public async Task AddItemAsync(){ if(string.IsNullOrWhiteSpace(NewItemText)) return; var item=new ListItem{ListId=Model.Id,Text=NewItemText.Trim(),SortOrder=Items.Count}; if(_data!=null && Model.Id!=0) await _data.SaveItemAsync(item); Items.Add(new ListItemViewModel(item)); NewItemText=""; OnPropertyChanged(nameof(ItemCount)); }
+    [RelayCommand(CanExecute = nameof(CanAddItem))] public async Task AddItemAsync(){ if(string.IsNullOrWhiteSpace(NewItemText)) return; var item=new ListItem{ListId=Model.Id,Text=NewItemText.Trim(),SortOrder=Items.Count}; if(_data!=null && Model.Id!=0) await _data.SaveItemAsync(item); Items.Add(new ListItemViewModel(item)); NewItemText=""; OnPropertyChanged(nameof(ItemCount)); }
     [RelayCommand] public async Task DeleteItemAsync(ListItemViewModel? item){ if(item==null) return; Items.Remove(item); if(_data!=null && item.Id!=0) await _data.DeleteItemAsync(item.Id); OnPropertyChanged(nameof(ItemCount)); }
     [RelayCommand] public async Task MoveItemUpAsync(ListItemViewModel? item){ if(item==null) return; var idx=Items.IndexOf(item); if(idx<=0) return; Items.Move(idx,idx-1); await PersistOrderAsync(); }
     [RelayCommand] public async Task MoveItemDownAsync(ListItemViewModel? item){ if(item==null) return; var idx=Items.IndexOf(item); if(idx<0||idx>=Items.Count-1) return; Items.Move(idx,idx+1); await PersistOrderAsync(); }
@@ -67,14 +72,29 @@ public partial class ListViewModel : ObservableObject
 public partial class MainViewModel : ObservableObject
 {
     private readonly IDataService _data;
-    public MainViewModel(IDataService data){ _data=data; }
+    public MainViewModel(IDataService data){ _data=data; FilteredLists.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasLists)); }
     public ObservableCollection<ListViewModel> Lists { get; } = new();
     public ObservableCollection<ListViewModel> FilteredLists { get; } = new();
     public ObservableCollection<CategoryViewModel> Categories { get; } = new();
-    [ObservableProperty] private ListViewModel? _selectedList;
+    // Empty-state state for the views: the detail pane and the
+    // expand/collapse-all buttons bind to these, so nothing that acts on a
+    // list renders live when no list exists or none is selected.
+    public bool HasSelectedList => SelectedList != null;
+    public bool HasLists => FilteredLists.Count > 0;
+    public bool CanDeleteSelected => SelectedList != null;
+    public string ShowHiddenToolTip => ShowHidden ? "Hide hidden lists" : "Show hidden lists";
+    public string GridViewToolTip => IsGridView ? "Grid view is on" : "Grid view is off";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSelectedList))]
+    [NotifyCanExecuteChangedFor(nameof(DeleteSelectedCommand))]
+    private ListViewModel? _selectedList;
     [ObservableProperty] private string _searchText = "";
-    [ObservableProperty] private bool _isGridView;
-    [ObservableProperty] private bool _showHidden;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(GridViewToolTip))]
+    private bool _isGridView;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowHiddenToolTip))]
+    private bool _showHidden;
     [ObservableProperty] private bool _isReadMode;
     [ObservableProperty] private SmartFilter _currentFilter = SmartFilter.All;
     [ObservableProperty] private CategoryViewModel? _selectedCategory;
@@ -95,7 +115,7 @@ public partial class MainViewModel : ObservableObject
         foreach(var vm in ListQuery.Sort(Lists.Where(x=>ids.Contains(x.Id)).Select(x=>x.Model)).Select(m=>Lists.First(x=>x.Model==m))) FilteredLists.Add(vm);
     }
     [RelayCommand] public async Task NewListAsync(){ var list=new PadList{Title="Untitled List",CategoryId=SelectedCategory?.Id}; await _data.SaveListAsync(list); var vm=new ListViewModel(list,_data); Lists.Insert(0,vm); ApplyFilter(); SelectedList=vm; }
-    [RelayCommand] public async Task DeleteSelectedAsync(){ if(SelectedList==null) return; await _data.DeleteListAsync(SelectedList.Id); Lists.Remove(SelectedList); SelectedList=null; ApplyFilter(); }
+    [RelayCommand(CanExecute = nameof(CanDeleteSelected))] public async Task DeleteSelectedAsync(){ if(SelectedList==null) return; await _data.DeleteListAsync(SelectedList.Id); Lists.Remove(SelectedList); SelectedList=null; ApplyFilter(); }
     [RelayCommand] public async Task ArchiveSelectedAsync(){ if(SelectedList==null) return; await _data.ArchiveListAsync(SelectedList.Id,true); SelectedList.IsArchived=true; ApplyFilter(); }
     [RelayCommand] public async Task HideSelectedAsync(){ if(SelectedList==null) return; var target=!SelectedList.IsHidden; await _data.HideListAsync(SelectedList.Id,target); SelectedList.IsHidden=target; ApplyFilter(); }
     [RelayCommand] public void ExpandAll(){ foreach(var l in FilteredLists) l.IsExpanded=true; }

@@ -2,9 +2,11 @@
 #
 # Produces, in -OutDir:
 #   ListPad-v<Version>-x64-Setup.exe        (CrimsonInstall pack)
-#   ListPad-v<Version>-x64-Portable.zip     (exe + portable.txt)
 #   ListPadPortable_<PackageVersion>.paf.exe (PortableApps.com Format)
-#   SHA256SUMS.txt                          (covers all three)
+#   SHA256SUMS.txt                          (covers both)
+#
+# The plain Portable.zip was removed in v0.1.4: the PAF package is the
+# only portable shape (PAF-only rule, 2026-12-08).
 #
 # The packager is the pinned CrimsonInstall release exe: it is both the
 # pack tool and the stub it stamps + appends the bundle to. The pin is
@@ -203,14 +205,6 @@ try {
     Write-Host "Packed $setupName — $($pack.size) bytes, sha256 $($pack.sha256)"
     Write-Host "Verified: ListPad $Version, payload exactly ListPad.exe, stamped VERSIONINFO + icon, CRC ok."
 
-    # --- Portable.zip: ListPad.exe + empty portable.txt ---
-    $portablePayload = Stage-Payload "portable-payload" $true
-    $zipName = "ListPad-v$Version-x64-Portable.zip"
-    $zipPath = Join-Path $outDirPath $zipName
-    if (Test-Path $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
-    Compress-Archive -Path (Join-Path $portablePayload "ListPad.exe"), (Join-Path $portablePayload "portable.txt") -DestinationPath $zipPath
-    Write-Host "Packed $zipName"
-
     # --- PAF: paf-tree + the official PortableApps.com Installer ---
     $sevenZip = (Get-Command "7z" -ErrorAction SilentlyContinue).Source
     if (-not $sevenZip -and (Test-Path "C:\Program Files\7-Zip\7z.exe")) { $sevenZip = "C:\Program Files\7-Zip\7z.exe" }
@@ -238,8 +232,8 @@ try {
     Copy-Item $produced[0].FullName (Join-Path $outDirPath $pafName) -Force
     Write-Host "Packed $pafName (installer output: $($produced[0].Name))"
 
-    # --- SHA256SUMS.txt covering all three assets ---
-    $assetNames = @($setupName, $zipName, $pafName)
+    # --- SHA256SUMS.txt covering both assets ---
+    $assetNames = @($setupName, $pafName)
     $sumLines = foreach ($name in $assetNames) {
         $assetPath = Join-Path $outDirPath $name
         if (-not (Test-Path $assetPath)) { throw "Missing release asset: $assetPath" }
