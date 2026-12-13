@@ -33,6 +33,8 @@ public sealed class BackupSnapshot
     public List<Category> Categories { get; set; } = new();
     public List<PadList> Lists { get; set; } = new();
     public List<ListTemplate> Templates { get; set; } = new();
+    /// <summary>Saved views (schema 3). Older schemas have none.</summary>
+    public List<SavedView> SavedViews { get; set; } = new();
     public AppSettings? Settings { get; set; }
 }
 
@@ -177,9 +179,10 @@ internal static class BackupV2
 /// </summary>
 public sealed class BackupService
 {
-    /// <summary>Phase 0 keeps writing schema 2 (through the frozen DTOs).
-    /// The bump to 3 lands with the first new snapshot field.</summary>
-    public const int CurrentSchemaVersion = 2;
+    /// <summary>Schema 3 (desk redesign) is the first format written
+    /// from the live models: it adds the Inbox flag, item links, and
+    /// saved views. Schemas 1/2 still read through the frozen DTOs.</summary>
+    public const int CurrentSchemaVersion = 3;
     public const string EntryName = "backup.json";
     /// <summary>Hard cap on the inflated backup.json size.</summary>
     public const long MaxJsonBytes = 64_000_000;
@@ -196,6 +199,7 @@ public sealed class BackupService
             Categories = (await _data.GetCategoriesAsync()).ToList(),
             Lists = (await _data.GetListsAsync(true)).ToList(),
             Templates = (await _data.GetTemplatesAsync()).ToList(),
+            SavedViews = (await _data.GetSavedViewsAsync()).ToList(),
             Settings = settings,
         };
         snapshot.Checksum = ComputeChecksum(snapshot);
@@ -215,7 +219,7 @@ public sealed class BackupService
                 using var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true);
                 var entry = archive.CreateEntry(EntryName, CompressionLevel.Optimal);
                 await using var entryStream = entry.Open();
-                await JsonSerializer.SerializeAsync(entryStream, BackupV2.FromCurrent(snapshot), JsonOptions);
+                await JsonSerializer.SerializeAsync(entryStream, snapshot, JsonOptions);
                 await entryStream.FlushAsync();
             }
             ReadAndValidate(temp); // Prove the file on disk is a sound backup.
@@ -322,6 +326,8 @@ public sealed class BackupService
         if (!string.Equals(snapshot.App, "ListPad", StringComparison.Ordinal)) throw new InvalidDataException("Not a ListPad backup: wrong app marker.");
         if (snapshot.Categories == null || snapshot.Lists == null) throw new InvalidDataException("Not a ListPad backup: categories or lists are missing.");
         if (snapshot.Templates == null) snapshot.Templates = new List<ListTemplate>();
+        if (snapshot.SavedViews == null) snapshot.SavedViews = new List<SavedView>();
+        if (snapshot.SavedViews.Any(v => v == null || v.Name == null)) throw new InvalidDataException("Not a ListPad backup: a saved view is malformed.");
         if (snapshot.Categories.Any(c => c == null || c.Name == null)) throw new InvalidDataException("Not a ListPad backup: a category is malformed.");
         if (snapshot.Categories.Select(c => c.Id).Distinct().Count() != snapshot.Categories.Count) throw new InvalidDataException("Not a ListPad backup: duplicate category IDs.");
         if (snapshot.Lists.Any(l => l == null || l.Title == null || l.Items == null || l.Items.Any(i => i == null || i.Text == null))) throw new InvalidDataException("Not a ListPad backup: a list or item is malformed.");

@@ -72,6 +72,9 @@
       List view), and the New List action docked at the bottom. -->
  <DockPanel>
   <Button DockPanel.Dock="Bottom" Content="+ New List" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding NewListCommand}" Margin="8" AutomationProperties.Name="New list"/>
+  <!-- Status line: save failures, view problems, and paste results are
+       shown here in the UI, never only in a log. -->
+  <TextBlock DockPanel.Dock="Bottom" Text="{Binding StatusMessage}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12" Margin="12,0,12,4" TextWrapping="Wrap" AutomationProperties.Name="Status" AutomationProperties.LiveSetting="Polite"/>
   <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,6,8,0" Visibility="{Binding HasLists, Converter={StaticResource BoolToVisibility}}">
    <Button Style="{StaticResource IconButtonStyle}" Command="{Binding ExpandAllCommand}" ToolTip="Expand all lists" AutomationProperties.Name="Expand all lists" Padding="6,2"><TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="12"/></Button>
    <Button Style="{StaticResource IconButtonStyle}" Command="{Binding CollapseAllCommand}" ToolTip="Collapse all lists" AutomationProperties.Name="Collapse all lists" Padding="6,2" Margin="4,0,0,0"><TextBlock Text="&#xE70E;" FontFamily="Segoe MDL2 Assets" FontSize="12"/></Button>
@@ -82,12 +85,37 @@
   <StackPanel DockPanel.Dock="Top" Margin="12" Visibility="{Binding IsCollectionEmpty, Converter={StaticResource BoolToVisibility}}">
    <TextBlock Text="No lists yet. Press Ctrl+N to create one." Foreground="{DynamicResource PrimaryTextBrush}" FontSize="13" TextWrapping="Wrap"/>
    <Button Content="Add a sample list" Command="{Binding CreateSampleListCommand}" Margin="0,8,0,0" AutomationProperties.Name="Add a sample list" ToolTip="Creates one small sample list. You can delete it like any list."/>
+   <Button Content="Paste a checklist" Click="Paste_Click" Margin="0,8,0,0" AutomationProperties.Name="Paste a checklist" ToolTip="Paste lines of text as a new checklist in the Inbox. Nothing is read from the clipboard until you paste inside the dialog."/>
   </StackPanel>
   <!-- Filtered to zero: lists exist, the filters hide them all. -->
   <StackPanel DockPanel.Dock="Top" Margin="12" Visibility="{Binding IsFilteredEmpty, Converter={StaticResource BoolToVisibility}}">
    <TextBlock Text="No lists match the current filters." Foreground="{DynamicResource PrimaryTextBrush}" FontSize="13" TextWrapping="Wrap"/>
    <Button Content="Clear filters" Command="{Binding ClearFiltersCommand}" Margin="0,8,0,0" AutomationProperties.Name="Clear filters"/>
   </StackPanel>
-  <ListBox x:Name="ListsBox" ItemsSource="{Binding FilteredLists}" SelectedItem="{Binding SelectedList}" ItemTemplate="{StaticResource ListCardTemplate}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Padding="4" AutomationProperties.Name="Lists" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"/>
+  <!-- Search results are rows: Enter opens the exact item. -->
+  <ListBox x:Name="SearchBox" ItemsSource="{Binding SearchRows}" KeyDown="RowBox_KeyDown" MouseDoubleClick="RowBox_DoubleClick" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Padding="4" AutomationProperties.Name="Search results">
+   <ListBox.Style><Style TargetType="ListBox"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding IsSearching}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></ListBox.Style>
+   <ListBox.ItemTemplate><DataTemplate>
+    <StackPanel Margin="4,3">
+     <TextBlock Text="{Binding Snippet}" Foreground="{DynamicResource PrimaryTextBrush}" FontSize="13" TextTrimming="CharacterEllipsis"/>
+     <TextBlock Text="{Binding ListTitle}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11"/>
+    </StackPanel>
+   </DataTemplate></ListBox.ItemTemplate>
+  </ListBox>
+  <!-- Due view: incomplete items due today or earlier, grouped by a
+       small Overdue / Due today label on each row. -->
+  <ListBox x:Name="DueBox" ItemsSource="{Binding DueRows}" KeyDown="DueBox_KeyDown" MouseDoubleClick="DueBox_DoubleClick" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Padding="4" AutomationProperties.Name="Due items">
+   <ListBox.Style><Style TargetType="ListBox"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding IsDueView}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></ListBox.Style>
+   <ListBox.ItemTemplate><DataTemplate>
+    <StackPanel Margin="4,3">
+     <TextBlock Text="{Binding GroupName}" Foreground="{DynamicResource AccentCrimsonBrush}" FontSize="10" FontWeight="SemiBold"/>
+     <TextBlock Text="{Binding Item.Text}" Foreground="{DynamicResource PrimaryTextBrush}" FontSize="13" TextTrimming="CharacterEllipsis"/>
+     <TextBlock Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11"><Run Text="{Binding List.Title}"/><Run Text=" · "/><Run Text="{Binding Item.DueDate, StringFormat={}{0:dd.MM.yyyy}}"/></TextBlock>
+    </StackPanel>
+   </DataTemplate></ListBox.ItemTemplate>
+  </ListBox>
+  <ListBox x:Name="ListsBox" ItemsSource="{Binding FilteredLists}" SelectedItem="{Binding SelectedList}" ItemTemplate="{StaticResource ListCardTemplate}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Padding="4" AutomationProperties.Name="Lists" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+   <ListBox.Style><Style TargetType="ListBox"><Style.Triggers><DataTrigger Binding="{Binding IsSearching}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger><DataTrigger Binding="{Binding IsDueView}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></ListBox.Style>
+  </ListBox>
  </DockPanel>
 </UserControl>

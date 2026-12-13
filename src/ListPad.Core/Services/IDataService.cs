@@ -24,4 +24,11 @@ public interface IDataService
     /// snapshot in ONE transaction, preserving the snapshot's timestamps.
     /// A failure leaves the current collection untouched.</summary>
     Task ReplaceAllAsync(BackupSnapshot snapshot, CancellationToken ct = default);
+    /// <summary>The one Inbox list, created lazily on explicit capture.</summary>
+    Task<PadList> GetOrCreateInboxAsync();
+    /// <summary>Appends paste rows to a list atomically; returns the row count.</summary>
+    Task<int> AppendItemsAsync(int listId, IReadOnlyList<PastedRow> rows, CancellationToken ct = default);
+    Task<IReadOnlyList<SavedView>> GetSavedViewsAsync();
+    Task<SavedView> SaveSavedViewAsync(SavedView view);
+    Task DeleteSavedViewAsync(int id);
 }

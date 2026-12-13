@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- Add quick capture. Paste a checklist from text you choose, with a preview and a target list. Lines that start with - [x] or - [ ] keep their check state. With no target, items go to a new Inbox list. The app reads the clipboard only when you press Paste inside the dialog.
+- Add an Inbox. It is a normal list with a protected identity. It is created only when you capture something, and there can be only one.
+- Add a Due view. It lists incomplete items due today or earlier, grouped as Overdue and Due today. Pick a row to open the exact item.
+- Rename the Today view to Edited today. It uses your local date, not the UTC date.
+- Search now returns rows. One row per matching list and per matching item. Open a row to go to the exact item.
+- Add saved views. Save the current filters under a name, then pin, rename, open, or delete the view. Views are stored with your lists and ride in backups.
+- Item edits now save at once. Checks, due dates, and priorities write to the database when you change them. Item text saves when you leave the field. A failed save is shown in the status line and the change is undone on screen.
+- Add a due date picker to each item row.
+
 - Build the desk. The window is now a toolbar, a slim rail, a card shelf, and a checklist editor. Each part is its own control and keeps its state when the layout changes.
 - Add a compact mode. In a narrow window you see the list shelf or the checklist, with a Back button to return. The rail opens as a flyout.
 - Add a rail collapse button for wide windows.

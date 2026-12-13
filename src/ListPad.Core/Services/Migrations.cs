@@ -18,7 +18,7 @@ public sealed record MigrationStep(int Version, string Name, Func<SqliteConnecti
 /// </summary>
 public static class SchemaMigrations
 {
-    public const int CurrentVersion = 3;
+    public const int CurrentVersion = 4;
 
     public static IReadOnlyList<MigrationStep> All { get; } = new List<MigrationStep>
     {
@@ -35,6 +35,16 @@ CREATE TABLE IF NOT EXISTS ItemTags(ItemId INTEGER NOT NULL REFERENCES ListItems
 CREATE TABLE IF NOT EXISTS Templates(Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT NOT NULL, CreatedAt TEXT NOT NULL, Payload TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS IX_ListTags_Tag ON ListTags(Tag);
 CREATE INDEX IF NOT EXISTS IX_ItemTags_Tag ON ItemTags(Tag);");
+        }),
+        new(4, "Inbox flag and saved views", async c =>
+        {
+            if (!await ColumnExistsAsync(c, "Lists", "IsInbox"))
+                await ExecAsync(c, "ALTER TABLE Lists ADD COLUMN IsInbox INTEGER NOT NULL DEFAULT 0;");
+            // At most one Inbox per database, enforced by the index —
+            // identity is the flag, never the title.
+            await ExecAsync(c, @"
+CREATE UNIQUE INDEX IF NOT EXISTS IX_Lists_Inbox ON Lists(IsInbox) WHERE IsInbox = 1;
+CREATE TABLE IF NOT EXISTS SavedViews(Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT NOT NULL, IsPinned INTEGER NOT NULL DEFAULT 0, Payload TEXT NOT NULL);");
         }),
     };
 

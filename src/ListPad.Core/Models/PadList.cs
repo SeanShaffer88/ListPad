@@ -10,6 +10,10 @@ public class PadList
     public bool IsPinned { get; set; }
     public bool IsArchived { get; set; }
     public bool IsHidden { get; set; }
+    /// <summary>The one Inbox list (schema v4). Identity is this flag,
+    /// never the title: a user list named "Inbox" is not the Inbox. A
+    /// unique partial index guarantees at most one Inbox per database.</summary>
+    public bool IsInbox { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime ModifiedAt { get; set; } = DateTime.UtcNow;
     /// <summary>Free-form tags on the list itself (schema v3). Stored in the
@@ -28,6 +32,24 @@ public class ListItem
     public Priority Priority { get; set; } = Priority.Normal;
     /// <summary>Free-form tags on the item (schema v3, ItemTags table).</summary>
     public List<string> Tags { get; set; } = new();
+}
+/// <summary>A named saved view (schema v4). It stores filter state —
+/// query, category, tag, smart filter, archived flag, or the Due view —
+/// never copies of lists. Saved views live in the workspace database and
+/// ride in backups, so they travel with the collection.</summary>
+public class SavedView
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public bool IsPinned { get; set; }
+    public string? Query { get; set; }
+    public int? CategoryId { get; set; }
+    public string? Tag { get; set; }
+    /// <summary>A <see cref="SmartFilter"/> name ("All", "Pinned",
+    /// "Today", "Archived").</summary>
+    public string Filter { get; set; } = "All";
+    public bool IncludeArchived { get; set; }
+    public bool IsDueView { get; set; }
 }
 public class Category
 {

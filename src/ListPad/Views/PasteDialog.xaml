@@ -1,0 +1,20 @@
+<Window x:Class="ListPad.Views.PasteDialog" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Paste a checklist" Width="520" SizeToContent="Height" WindowStartupLocation="CenterOwner" Background="{DynamicResource WindowBackgroundBrush}">
+ <!-- Paste is explicit: the app never reads the clipboard until the
+      user presses "Paste from clipboard" here (or pastes text by hand).
+      The preview shows exactly what will be added, the target is a
+      choice, and Cancel adds nothing. -->
+ <StackPanel Margin="16">
+  <TextBlock Text="One item per line. Lines that start with - [x] are added checked, - [ ] unchecked." Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
+  <TextBox x:Name="TextInput" AcceptsReturn="True" Height="180" Margin="0,8" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Checklist text" TextChanged="TextInput_TextChanged"/>
+  <Button Content="Paste from clipboard" Click="FromClipboard_Click" HorizontalAlignment="Left" AutomationProperties.Name="Paste from clipboard"/>
+  <TextBlock x:Name="CountText" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,8,0,0"/>
+  <DockPanel Margin="0,8,0,0">
+   <TextBlock Text="Add to" VerticalAlignment="Center" Margin="0,0,8,0"/>
+   <ComboBox x:Name="TargetBox" DisplayMemberPath="Title" AutomationProperties.Name="Target list"/>
+  </DockPanel>
+  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+   <Button Content="Add items" Style="{StaticResource PrimaryButtonStyle}" Click="Ok_Click" Margin="0,0,8,0" AutomationProperties.Name="Add pasted items"/>
+   <Button Content="Cancel" Click="Cancel_Click" AutomationProperties.Name="Cancel paste"/>
+  </StackPanel>
+ </StackPanel>
+</Window>
