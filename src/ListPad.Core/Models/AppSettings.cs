@@ -2,9 +2,18 @@ using System.Text.Json;
 namespace ListPad.Core.Models;
 public class AppSettings
 {
-    public int SchemaVersion { get; set; } = 1;
+    public int SchemaVersion { get; set; } = 2;
     public bool IsGridView { get; set; }
     public bool ShowHidden { get; set; }
+    /// <summary>Theme name: "CharcoalCrimson" (default), "Light", or
+    /// "HighContrast". The shell maps the name to a theme dictionary.</summary>
+    public string Theme { get; set; } = "CharcoalCrimson";
+    /// <summary>Automatic daily backup (v0.2.0). Off by default. When on and
+    /// a folder is set, one ZIP backup is written per day to that folder and
+    /// old auto backups are pruned to <see cref="Services.AutoBackupService.MaxHistory"/> files.</summary>
+    public bool AutoBackupEnabled { get; set; }
+    public string? AutoBackupFolder { get; set; }
+    public DateTime? AutoBackupLastUtc { get; set; }
     public int? SelectedCategoryId { get; set; }
     public string SmartFilter { get; set; } = "All";
     public static string ResolveDataDirectory(string baseDir)

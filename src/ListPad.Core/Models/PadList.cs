@@ -12,6 +12,9 @@ public class PadList
     public bool IsHidden { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime ModifiedAt { get; set; } = DateTime.UtcNow;
+    /// <summary>Free-form tags on the list itself (schema v3). Stored in the
+    /// ListTags table; carried in backup JSON so tags survive restore.</summary>
+    public List<string> Tags { get; set; } = new();
     public List<ListItem> Items { get; set; } = new();
 }
 public class ListItem
@@ -23,10 +26,33 @@ public class ListItem
     public int SortOrder { get; set; }
     public DateTime? DueDate { get; set; }
     public Priority Priority { get; set; } = Priority.Normal;
+    /// <summary>Free-form tags on the item (schema v3, ItemTags table).</summary>
+    public List<string> Tags { get; set; } = new();
 }
 public class Category
 {
     public int Id { get; set; }
     public string Name { get; set; } = string.Empty;
     public string ColorHex { get; set; } = "#DC2645";
+}
+/// <summary>One item line stored inside a <see cref="ListTemplate"/>.</summary>
+public class TemplateItem
+{
+    public string Text { get; set; } = string.Empty;
+    public Priority Priority { get; set; } = Priority.Normal;
+    public List<string> Tags { get; set; } = new();
+}
+/// <summary>A reusable list shape (v0.2.0). Templates persist in the
+/// Templates table and ride in backup snapshots, so they survive
+/// backup/restore. Creating a list from a template copies title,
+/// description, tags, and item text; new items start unchecked.</summary>
+public class ListTemplate
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public string Title { get; set; } = string.Empty;
+    public string? Description { get; set; }
+    public List<string> Tags { get; set; } = new();
+    public List<TemplateItem> Items { get; set; } = new();
 }

@@ -17,4 +17,7 @@ public interface IDataService
     Task<Category> SaveCategoryAsync(Category category);
     Task DeleteCategoryAsync(int id);
     Task<IReadOnlyList<PadList>> SearchListsAsync(string query);
+    Task<IReadOnlyList<ListTemplate>> GetTemplatesAsync();
+    Task<ListTemplate> SaveTemplateAsync(ListTemplate template);
+    Task DeleteTemplateAsync(int id);
 }

@@ -1,7 +1,9 @@
-<Application x:Class="ListPad.App" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" StartupUri="Views/MainWindow.xaml">
+<Application x:Class="ListPad.App" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <Application.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
+        <!-- Default theme. App.ApplyTheme swaps this dictionary at startup
+             (from the persisted setting) and when the user picks a theme. -->
         <ResourceDictionary Source="Themes/ThemeCharcoalCrimson.xaml"/>
       </ResourceDictionary.MergedDictionaries>
     </ResourceDictionary>
